@@ -89,6 +89,11 @@ struct PatientApp: App {
               await session.reload()
               _ = await PatientAlarmEngine.shared.run(.reconcile)
               await session.reload()
+              #if LOCAL_NOTIFICATION_PATIENT
+              // Replay real pending Firestore requests after activation. A
+              // snapshot received while inactive must not be lost forever.
+              PhoneStatus.shared.observe(session.local, forceRestart: true)
+              #endif
               session.scheduleFlush()
               PatientAppDelegate.requestRefresh()
             }

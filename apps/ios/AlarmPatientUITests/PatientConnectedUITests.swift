@@ -43,11 +43,21 @@ final class PatientConnectedUITests: XCTestCase {
     // Verify that immediate feedback, capture it if still visible, then let
     // the caller give the NEXT state its own unchanged two-second deadline.
     // Never retry a timed-out result assertion or insert a settling delay.
-    let progress = app.activityIndicators["Preparing your schedule…"]
+    // SwiftUI exposes this composite ProgressView through different accessible
+    // wrapper types across runtimes. Match its real label, not a UIKit type.
+    let progress = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Preparing your schedule")).firstMatch
     let feedback = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
       progress.exists || next.exists
     }, object: nil)
-    XCTAssertEqual(XCTWaiter.wait(for: [feedback], timeout: 2), .completed)
+    let result = XCTWaiter.wait(for: [feedback], timeout: 2)
+    if result != .completed {
+      let hierarchy = XCTAttachment(string: app.debugDescription)
+      hierarchy.name = "Preparation failure hierarchy"
+      hierarchy.lifetime = .keepAlways
+      add(hierarchy)
+    }
+    XCTAssertEqual(result, .completed)
     if progress.exists {
       let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
       attachment.name = name

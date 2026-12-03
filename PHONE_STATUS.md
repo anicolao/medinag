@@ -152,7 +152,16 @@ application actions and assertions remain capped at two seconds. The dashboard
 likewise exposes actual module/authentication/workspace/snapshot milestones
 instead of showing a hardcoded person's "online" welcome while SDK work runs.
 Native teardown reopens the real app for all variants so its durable outbox can
-resume; audit evidence is awaited through a real Firestore snapshot with the
+resume. The foreground-check runner terminates any leftover process before
+launching and requires a real active observation newer than that launch boundary;
+an old "ready" report cannot satisfy it. Foreground listener readiness requires
+a server-confirmed query snapshot, not an empty cache callback, and activation
+replays pending real requests. A durable ping receipt is acknowledged after the
+cached OS repair but before slower server refresh/readback; only the subsequent
+verified inventory permits a successful reconciliation outcome. Context and
+event reads run concurrently without skipping membership checks.
+
+Audit evidence is awaited through a real Firestore snapshot with the
 unchanged two-second deadline, not assumed committed with the medication write.
 Independent profile/discovery reads now run concurrently at sign-in. Native
 diagnostics verify and capture the actual visible preparation state before

@@ -53,18 +53,19 @@ final class PhoneStatus: NSObject {
   }
   func stop() { listener?.remove(); listener = nil; listeningFor = ""; listenerReady = false }
 
-  func observe(_ state: PatientAlarmState) {
-    guard let context = state.context else { stop(); return }
+  func observe(_ state: PatientAlarmState, forceRestart: Bool = false) {
+    guard FirebaseBootstrap.configure(), let context = state.context,
+      Auth.auth().currentUser?.uid == context.patientID else { stop(); return }
     let key = "\(context.patientID)/\(context.plan.id)/\(state.deviceID)"
-    guard key != listeningFor else { return }
+    guard forceRestart || key != listeningFor else { return }
     stop(); listeningFor = key
     listener = Firestore.firestore().collection("administrators/\(context.plan.id)/phonePings")
       .whereField("patientUid", isEqualTo: context.patientID)
-      .addSnapshotListener { snapshot, _ in
+      .addSnapshotListener(includeMetadataChanges: true) { snapshot, _ in
         // This path is only a foreground fallback, not a simulated APNs wake.
         Task { @MainActor in
           guard UIApplication.shared.applicationState == .active else { return }
-          if snapshot != nil && !self.listenerReady {
+          if let snapshot, !snapshot.metadata.isFromCache && !self.listenerReady {
             self.listenerReady = true
             PatientSession.shared.scheduleFlush()
           }
@@ -94,14 +95,22 @@ final class PhoneStatus: NSObject {
       _ = await PatientAlarmEngine.shared.run(.reconcile) // cached registration before any network
       PatientSession.shared.scheduleFlush()
       guard Auth.auth().currentUser?.uid == context.patientID else { return false }
+      // A receipt is evidence of execution, not of a completed reconciliation.
+      // Publish the durable receipt before the slower server refresh/readback;
+      // the cached OS repair above still has priority over all network work.
+      if let receipt = receipts.first(where: { $0.id == id }) {
+        try await Self.acknowledge(receipt, database: Firestore.firestore())
+      }
       let directory = FirebasePatientDirectory()
-      let fresh = try await directory.backgroundRefreshContext(userID: context.patientID, source: .server)
+      async let refreshedContext = directory.backgroundRefreshContext(userID: context.patientID, source: .server)
+      async let refreshedEvents = FirebaseFollowedPlanRepository(administratorID: administratorID).fetchEvents(source: .server)
+      let fresh = try await refreshedContext
       try Task.checkCancellation()
       guard let fresh, fresh.administratorID == administratorID else { return false }
       var updated = context
       updated.plan.snoozeIntervalMinutes = fresh.snoozeIntervalMinutes
       updated.plan.repeatIntervalMinutes = fresh.repeatIntervalMinutes
-      let events = try await FirebaseFollowedPlanRepository(administratorID: administratorID).fetchEvents(source: .server)
+      let events = try await refreshedEvents
       try Task.checkCancellation()
       guard Auth.auth().currentUser?.uid == context.patientID,
         (await PatientAlarmEngine.shared.snapshot()).context?.patientID == context.patientID else { return false }

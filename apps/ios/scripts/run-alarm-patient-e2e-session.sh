@@ -35,8 +35,9 @@ xcrun xcresulttool get test-results summary \
 # XCTest terminates its tested application during teardown. Explicitly reopen
 # the real app before testing the foreground Firestore check path. No remote
 # notification callback or medication data is injected here.
+export MEDINAG_E2E_REOPENED_AFTER="$(node -p 'Date.now()')"
 node --input-type=module -e '
     import { execFileSync } from "node:child_process";
-    execFileSync("xcrun", ["simctl", "launch", process.env.MEDINAG_SIMULATOR_ID,
+    execFileSync("xcrun", ["simctl", "launch", "--terminate-running-process", process.env.MEDINAG_SIMULATOR_ID,
       "org.boardgamescafe.medinag", ...JSON.parse(process.env.TEST_RUNNER_MEDINAG_PATIENT_LAUNCH_ARGUMENTS)], { stdio: "inherit" });'
 npx playwright test tests/e2e/008-alarmkit-patient/completion.spec.ts

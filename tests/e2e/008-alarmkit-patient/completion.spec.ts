@@ -61,6 +61,17 @@ test('the early completion and actual alarm evidence return to the administrator
     .toEqual(reliability || notifications ? [origin] : Array.from({ length: 31 }, (_, index) => origin + index * 60_000));
   if (notifications) {
     await openDashboard(page, '/#/phone', info);
+    const reopenedAfter = Number(process.env.MEDINAG_E2E_REOPENED_AFTER);
+    if (!Number.isFinite(reopenedAfter)) throw new Error('Runner must provide the actual app-relaunch boundary.');
+    await new Promise<void>((resolve, reject) => {
+      let unsubscribe = () => {};
+      const deadline = setTimeout(() => { unsubscribe(); reject(new Error('No fresh active phone observation after relaunch within 2000ms.')); }, 2_000);
+      unsubscribe = onSnapshot(collection(db, 'administrators', state.administratorId, 'phoneStatus'), snapshot => {
+        if (!snapshot.docs.some(doc => doc.data().foregroundListenerReady === true
+          && doc.data().observedAt?.toMillis() > reopenedAfter)) return;
+        clearTimeout(deadline); unsubscribe(); resolve();
+      }, error => { clearTimeout(deadline); unsubscribe(); reject(error); });
+    });
     await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
     await expect(page.getByTestId('phone-foreground-ready')).toHaveText('Ready in this observation');
     await info.attach('phone-status-one-actual-request', { body: await page.screenshot(), contentType: 'image/png' });
