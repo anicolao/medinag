@@ -57,6 +57,7 @@ actor PatientAlarmEngine {
           state.events.append(tap.updatedEvent)
         }
         try trace("schedule_received", detail: "\(incoming.count) real Firestore occurrences; local notifications")
+        NotificationCenter.default.post(name: .patientAlarmChanged, object: nil)
         try await reconcile()
       case .reconcile: try await reconcile()
       case .respond(let eventID, let response): try await respond(eventID, response: response)
@@ -123,7 +124,9 @@ actor PatientAlarmEngine {
       center.removeAllDeliveredNotifications()
     }
     if settings.authorizationStatus == .notDetermined {
-      state.lastFailure = "Notification permission has not been granted."
+      // The permission gate handles initial setup. No OS registration has yet
+      // been attempted, so this must not masquerade as a failed registration.
+      state.lastFailure = nil
       state.verifiedAlarmIDs = []; state.verifiedThrough = nil
       if !state.bindings.isEmpty { state.verificationObservedAt = Date() }
       try PatientAlarmDisk.save(state)
