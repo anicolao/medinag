@@ -94,10 +94,16 @@ For interactive creation/configuration from a private terminal (the Apple ID mus
 belong to MediNag's team):
 
 ```sh
-MEDINAG_APPLE_ID=your-apple-id@example.com FASTLANE_OPT_OUT_USAGE=1 nix shell nixpkgs#fastlane --command fastlane configure_apns
+MEDINAG_APPLE_ID=elpis@spnss.com npm run apns:configure
 ```
 
-Password and 2FA are entered only into that terminal. The lane reuses its named
+The launcher pins fastlane 2.242.0 and Ruby 3.4: the old nixpkgs fastlane client
+fails before login because Apple's authentication service-key endpoint changed.
+It safely parses a root `.env` (rather than sourcing shell code), uses only the
+Apple ID/password settings, never prints the password, and restricts a password
+file to mode 0600. Keep `.env` untracked; quote dotenv values containing `#`.
+Password may be supplied as `FASTLANE_PASSWORD` in `.env` or entered privately
+in the terminal. 2FA is entered into the interactive terminal. The lane reuses its named
 key, stores the one-time download privately under `~/.config/medinag/apns`, and
 never revokes existing keys. Key creation requires working Apple ID/2FA access;
 the lane has not been verified against the live account until that sign-in occurs.
