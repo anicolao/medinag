@@ -5,6 +5,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { createPrivateKey } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2);
 const value = name => args[args.indexOf(name) + 1];
 const keyId = args.includes('--key-id') ? value('--key-id') : '';
@@ -13,7 +14,8 @@ if (!/^[A-Z0-9]{10}$/.test(keyId) || !filename) {
   throw new Error('Usage: node scripts/configure-apns-credentials.mjs --key-id APPLE_APNS_KEY_ID --private-key /private/path/AuthKey_ID.p8 (NOT the App Store Connect upload key)');
 }
 const keyPath = await realpath(filename);
-if (keyPath.startsWith(`${process.cwd()}${path.sep}`)) throw new Error('Keep the provider private key outside this repository.');
+const repository = fileURLToPath(new URL('..', import.meta.url));
+if (keyPath.startsWith(repository.endsWith(path.sep) ? repository : `${repository}${path.sep}`)) throw new Error('Keep the provider private key outside this repository.');
 if (keyId === (process.env.MEDINAG_ASC_KEY_ID || process.env.HUNGER_ASC_KEY_ID)) throw new Error('An App Store Connect key cannot be used as an APNs provider key.');
 const privateKey = await readFile(keyPath, 'utf8');
 const parsed = createPrivateKey(privateKey);

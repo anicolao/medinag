@@ -36,6 +36,13 @@ test('real transactions: failed dispatch is not a wake; deadlines deduplicate an
     lastFailure: '', lastSeenAt: Timestamp.now(), nextAlertAt: Timestamp.fromMillis(Date.now() + 3600_000) });
   await reconcilePhoneStatus.run({ data: { before, after: await status.get() },
     params: { administratorId: admin.id, patientId: status.id } });
+  assert.equal((await incident.get()).data().status, 'open', 'A foreground fixture report cannot hide a broken background check');
+  const foreground = await status.get();
+  // Labelled backend integration fixture, NOT a generated APNs callback or
+  // evidence of physical delivery. Exercise only the recovery transaction.
+  await status.update({ source: 'apns', lastSeenAt: Timestamp.now() });
+  await reconcilePhoneStatus.run({ data: { before: foreground, after: await status.get() },
+    params: { administratorId: admin.id, patientId: status.id } });
   assert.equal((await incident.get()).data().status, 'resolved');
   assert.equal((await ping.get()).data().deadlineMissedAt.toMillis(), missed);
   const second = admin.collection('phonePings').doc('cooldown-request');

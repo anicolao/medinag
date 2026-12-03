@@ -1,0 +1,36 @@
+# Credential setup only. Builds/releases continue to use the existing scripts.
+require 'spaceship'
+require 'fileutils'
+
+desc 'Create/reuse a dedicated APNs provider key and configure Firebase Functions via CLI'
+lane :configure_apns do
+  username = ENV['MEDINAG_APPLE_ID']
+  UI.user_error!('Set MEDINAG_APPLE_ID to the Apple ID for team ZHQLA4T47N. Enter password/2FA only in this private terminal, never in chat.') if username.to_s.empty?
+  Spaceship::Portal.login(username)
+  client = Spaceship::Portal.client
+  UI.user_error!('This Apple ID is not a member of MediNag team ZHQLA4T47N.') unless client.teams.any? { |team| team['teamId'] == 'ZHQLA4T47N' }
+  client.team_id = 'ZHQLA4T47N'
+  name = 'MediNag Phone Status Pings'
+  key = Spaceship::Portal::Key.all.find { |candidate| candidate.name == name }
+  unless key
+    # Use the current Apple service configuration, including on older packaged
+    # fastlane releases whose Key.create still sends the pre-2025 array format.
+    raw = client.create_key!(name: name, service_configs: {
+      Spaceship::Portal::Key::APNS_ID => { scope: 'team', environment: 'all', identifiers: {} }
+    })
+    key = Spaceship::Portal::Key.new(raw)
+  end
+  UI.user_error!('Apple returned a key without APNs permission.') unless key.has_apns?
+  UI.user_error!('Apple returned an unexpected key ID.') unless key.id.match?(/\A[A-Z0-9]{10}\z/)
+  directory = File.expand_path('~/.config/medinag/apns')
+  FileUtils.mkdir_p(directory, mode: 0700)
+  filename = File.join(directory, "AuthKey_#{key.id}.p8")
+  unless File.exist?(filename)
+    UI.user_error!('The existing key can no longer be downloaded. Locate its saved .p8 file; this command will not revoke it or create replacement keys blindly.') unless key.can_download
+    contents = key.download
+    File.open(filename, File::WRONLY | File::CREAT | File::EXCL, 0600) { |file| file.write(contents) }
+  end
+  root = File.expand_path('..', __dir__)
+  sh('node', File.join(root, 'scripts/configure-apns-credentials.mjs'), '--key-id', key.id, '--private-key', filename)
+  UI.success('APNs credential configured. No existing credentials revoked. A real locked-phone ping/acknowledgment is still required to verify background behavior.')
+end

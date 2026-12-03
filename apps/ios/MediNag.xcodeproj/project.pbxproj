@@ -2688,7 +2688,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
-				MEDINAG_PUSH_ENVIRONMENT = production;
+				MEDINAG_PUSH_ENVIRONMENT = development;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;

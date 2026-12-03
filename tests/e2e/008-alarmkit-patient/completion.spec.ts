@@ -52,6 +52,7 @@ test('the early completion and actual alarm evidence return to the administrator
     await page.goto('/#/phone', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
     await expect(page.getByTestId('phone-foreground-ready')).toHaveText('Ready in this observation');
+    await info.attach('phone-status-one-actual-request', { body: await page.screenshot(), contentType: 'image/png' });
     await page.getByRole('button', { name: 'Check phone now' }).click();
     // The native app remains foreground after the real early completion story.
     // This exercises actual Firestore -> native -> OS readback -> Firestore,
@@ -59,6 +60,7 @@ test('the early completion and actual alarm evidence return to the administrator
     await expect(page.locator('.phone-ping-list')).toContainText('firestore_foreground');
     await expect(page.locator('.phone-ping-list')).toContainText('verified');
     await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
+    await page.getByRole('heading', { name: 'Recent phone checks' }).scrollIntoViewIfNeeded();
     await info.attach('phone-status-real-foreground-check', { body: await page.screenshot(), contentType: 'image/png' });
     const checks = evidence.filter(event => event.kind === 'inventory_verified');
     expect(checks.length).toBeGreaterThan(0);
@@ -81,5 +83,7 @@ test('the early completion and actual alarm evidence return to the administrator
     expect(beforeRegistration.length).toBeGreaterThan(0);
     expect(beforeRegistration.every(event => /^[01] OS alarms before registration;/.test(event.detail))).toBeTruthy();
   }
+  await page.goto('/#/today', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('today-event-list')).toContainText('Completed');
   await info.attach('actual-returned-completion', { body: await page.screenshot(), contentType: 'image/png' });
 });

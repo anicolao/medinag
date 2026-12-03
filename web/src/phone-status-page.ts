@@ -23,7 +23,7 @@ export function mountPhoneStatusPage(root: HTMLElement, repository: PhoneStatusR
     const text = (value: unknown): string => escapeHtml(String(value ?? 'Not reported'));
     const item = (label: string, value: string): string => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
     root.innerHTML = `<div class="dashboard-shell">${dashboardSidebar(account, 'phone')}
-      <main class="schedule-main settings-main">
+      <main class="schedule-main settings-main phone-status-main">
         <header class="schedule-header"><div><p class="eyebrow">Phone status</p><h1>${text(profile?.patientDisplayName || 'Patient')}’s phone</h1>
           <p>Evidence from the phone, not a promise of sound or delivery.</p></div></header>
         <p class="page-notice" role="status">${escapeHtml(notice)}</p>

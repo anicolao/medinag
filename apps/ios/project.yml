@@ -410,6 +410,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: LocalNotifications/Critical.entitlements
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT MEDINAG_CRITICAL_ALERTS"
       configs:
+        Debug:
+          MEDINAG_PUSH_ENVIRONMENT: development
         E2E:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT MEDINAG_CRITICAL_ALERTS E2E"
   MediNagNotificationPatientUITests:

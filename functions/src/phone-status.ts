@@ -120,6 +120,10 @@ export const reconcilePhoneStatus = onDocumentWritten(
     for (const incident of incidents.docs) {
       if (incident.data().status !== 'open' || !['schedule_coverage_low',
         'phone_ping_unacknowledged', 'local-notifications_protection_failed'].includes(incident.data().code)) continue;
+      // Opening the app must not hide broken background-push credentials or
+      // resolve/reopen the same warning every half hour. Require a real APNs
+      // execution report to recover a missed background-check incident.
+      if (incident.data().code === 'phone_ping_unacknowledged' && state.source !== 'apns') continue;
       batch.update(incident.ref, { status: 'resolved', resolvedAt: FieldValue.serverTimestamp(),
         resolution: 'Phone reported one future OS-registered alert; this is not delivery evidence.', updatedAt: FieldValue.serverTimestamp() });
     }

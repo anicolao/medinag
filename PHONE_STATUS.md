@@ -67,8 +67,10 @@ The check deadline is our two-minute operational monitoring target, plus up to
 one minute for the scheduled monitor to detect it, **not an Apple SLA**. A missed
 completion creates one administrator incident and uses the existing SMS pipeline.
 An unacknowledged request means the backend cannot verify the phone; it does not
-prove the phone never woke (it may have no network). A new valid phone report can
-resolve the active incident, but the historical deadline miss is retained.
+prove the phone never woke (it may have no network). A new valid APNs execution
+report can resolve the background-check incident, but the historical deadline
+miss is retained. Merely opening the app does not clear that incident or hide
+missing provider credentials.
 Repeated misses while the incident remains open do not each send another SMS.
 
 Updated phones are exempt from the old 48-hour queued-coverage check. A valid
@@ -88,6 +90,18 @@ The backend must also have a real APNs provider key. An App Store Connect upload
 key is **not** that credential. Apple documents creation in its Developer portal;
 fastlane's Developer Portal client also supports CLI creation using an Apple ID
 and 2FA session (not the upload API key). Keep the downloaded key outside Git.
+For interactive creation/configuration from a private terminal (the Apple ID must
+belong to MediNag's team):
+
+```sh
+MEDINAG_APPLE_ID=your-apple-id@example.com FASTLANE_OPT_OUT_USAGE=1 nix shell nixpkgs#fastlane --command fastlane configure_apns
+```
+
+Password and 2FA are entered only into that terminal. The lane reuses its named
+key, stores the one-time download privately under `~/.config/medinag/apns`, and
+never revokes existing keys. Key creation requires working Apple ID/2FA access;
+the lane has not been verified against the live account until that sign-in occurs.
+
 No Firebase Console upload or Firebase Messaging SDK is needed: the sender uses
 the provider key stored in Secret Manager directly. Configure it via:
 
