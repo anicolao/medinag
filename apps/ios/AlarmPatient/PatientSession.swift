@@ -95,10 +95,15 @@ final class PatientSession: ObservableObject {
     signedIn = true
     do {
       let directory = FirebasePatientDirectory()
-      let following = try await directory.ensurePatient(userID: user.uid,
-        displayName: user.displayName ?? "Patient", email: user.email ?? "",
+      let userID = user.uid, displayName = user.displayName ?? "Patient", email = user.email ?? ""
+      // Published plan discovery does not depend on creating/updating the
+      // patient profile. Do both real SDK operations concurrently, and finish
+      // both before enabling a follow action.
+      async let profile = directory.ensurePatient(userID: userID,
+        displayName: displayName, email: email,
         timeZone: TimeZone.autoupdatingCurrent.identifier)
-      let available = try await directory.availablePlans(for: user.uid)
+      async let discovery = directory.availablePlans(for: userID)
+      let (following, available) = try await (profile, discovery)
       plans = available
       if let following, let plan = available.first(where: { $0.id == following }) {
         if local.context == nil { try await FirebaseBootstrap.prepareFollowedSchedule() }

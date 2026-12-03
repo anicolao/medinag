@@ -39,7 +39,10 @@ export MEDINAG_E2E_FIRESTORE_HOST=127.0.0.1:8080
 export MEDINAG_E2E_ADMINISTRATOR_NAME=Lori
 export MEDINAG_E2E_PATIENT_NAME=Alex
 export MEDINAG_E2E_MEDICATION_NAME='Connected medication dose'
-export MEDINAG_E2E_SCHEDULED_TIME="$(node -e 'const d=new Date(Date.now()+8*60*1000); console.log(new Intl.DateTimeFormat("en-GB",{timeZone:"America/Toronto",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d))')"
+# Stay inside the real fifteen-minute early-response window, while leaving
+# headroom for cold XCTest/Simulator service startup after the SDK build.
+# This changes the real UI-entered story input, not a clock or condition timeout.
+export MEDINAG_E2E_SCHEDULED_TIME="$(node -e 'const d=new Date(Date.now()+14*60*1000); console.log(new Intl.DateTimeFormat("en-GB",{timeZone:"America/Toronto",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(d))')"
 export MEDINAG_E2E_STATE_FILE="$(mktemp /tmp/medinag-alarm-patient-state.XXXXXX)"
 export MEDINAG_E2E_SMS_CAPTURE_FILE="$(mktemp /tmp/medinag-alarm-patient-sms.XXXXXX)"
 npm run functions:build

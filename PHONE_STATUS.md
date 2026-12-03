@@ -144,6 +144,24 @@ cold Cloud Functions start meeting a two-second production latency target.
 Native teardown reopens the real app for all variants so its durable outbox can
 resume; audit evidence is awaited through a real Firestore snapshot with the
 unchanged two-second deadline, not assumed committed with the medication write.
+Independent profile/discovery reads now run concurrently at sign-in. Native
+diagnostics verify and capture the actual visible preparation state before
+awaiting its result, as required by E2E_GUIDE section 6; they do not retry a
+timed-out result assertion. The UI-entered early-completion dose is fourteen
+minutes ahead (still within the real fifteen-minute window), leaving room for
+cold XCTest service startup without changing the clock or assertion deadlines.
+
+Live verification on 2026-12-03 (UTC; build 33, before the enrollment fix):
+the 18:47:15.201 ping reached the real APNs handler at 18:47:22.936 and completed
+verified reconciliation at 18:47:23.522. A second request at 19:17:21.999 was
+accepted by APNs at 19:17:27.898 but had no acknowledgment by its 19:19:27.364
+deadline. The monitor recorded the miss and opened an incident at 19:20:17.005;
+the SMS provider accepted the alert at 19:20:20.754 (not proof of SMS handset
+delivery). These are real observations, not injected callbacks. Phone lock state
+and the cause of the second missing receipt cannot be determined from these
+server records. A missed ping is not proof the pending medication alert failed.
+Build 34 subsequently processed successfully and was assigned to Alex Phone
+Trial. See the PR release notes for the latest uploaded build and CI result.
 
 Critical Alerts approval is a separate gate. The ordinary TestFlight target can
 be suppressed by Focus/silent mode. The critical target must not be distributed
