@@ -366,11 +366,26 @@ targets:
       - target: MediNagAlarmPresentation
   MediNagNotificationPatient: &notificationPatient
     <<: *alarmReliability
+    dependencies:
+      - package: MediNagCore
+        product: MediNagCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseMessaging
+      - package: GoogleSignIn
+        product: GoogleSignIn
+      - package: GoogleSignIn
+        product: GoogleSignInSwift
     sources:
       - path: AlarmPatient
         excludes: [Info.plist, ReliabilityInfo.plist, PresentationInfo.plist, PatientAlarmEngine.swift, PatientAlarmIntents.swift]
       - path: LocalNotifications
-        excludes: [Critical.entitlements]
+        excludes: [Critical.entitlements, Push.entitlements]
       - path: MediNag/FirebaseBootstrap.swift
       - path: MediNag/FirebaseSubjectRepository.swift
       - path: MediNag/GoogleSubjectAuthenticator.swift
@@ -379,6 +394,7 @@ targets:
       base: &notificationPatientSettings
         <<: *alarmReliabilitySettings
         INFOPLIST_FILE: LocalNotifications/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LocalNotifications/Push.entitlements
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT"
       configs:
         E2E:

@@ -19,8 +19,9 @@
 		0D25C98834B748743E894A27 /* PatientAlarmIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A256706D86422AB8A06F347 /* PatientAlarmIntents.swift */; };
 		11EEA380A490DF0358A2A8E2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2273A57654E11B25A99C6EB /* Assets.xcassets */; };
 		121F0F2704A37FD4377A17D2 /* 004-ios-respond-to-dose-claims.json in Resources */ = {isa = PBXBuildFile; fileRef = 826894021FDC8D70F0BC68AD /* 004-ios-respond-to-dose-claims.json */; };
-		126BEDDEAFCE8B1D594EF25D /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = DCCACC546DAE8B14EEDABA62 /* GoogleSignInSwift */; };
+		126BEDDEAFCE8B1D594EF25D /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 4F24EB1995C3BCD04381CA53 /* GoogleSignIn */; };
 		16F9005039C38C4C4E940F78 /* PatientConnectedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F157C7C8DEC66F0A40854A /* PatientConnectedUITests.swift */; };
+		1719A8F22538AF99768A83D2 /* PhoneStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 173A609F5C94C09FE4296876 /* PhoneStatus.swift */; };
 		18813EDBADEA939F200D330F /* DeviceReminderNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8AE92D6C639434FE879A93 /* DeviceReminderNotifications.swift */; };
 		1C58148D393C99C895D4A9E6 /* RespondToDoseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D656BA9AA939DF66BCDFBB5B /* RespondToDoseUITests.swift */; };
 		1C5D78AE1E03E83850C244EF /* PrototypeMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E0843E634AFA878218D81F /* PrototypeMetadata.swift */; };
@@ -56,10 +57,12 @@
 		49E1D4596AD78D275D2EAFA8 /* PatientSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D08782DF1E5929FC04F29A6 /* PatientSession.swift */; };
 		4AC4579323D1C11090329CFF /* LocalNotificationActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12FED33D73C05C906D87ECB7 /* LocalNotificationActions.swift */; };
 		4F3A5E1D48DD2C5B3CBC4C99 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B164FB35D1724D6DFC72DEC4 /* FirebaseAuth */; };
+		4FBF61279E5E72FFA67685E7 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = DCCACC546DAE8B14EEDABA62 /* GoogleSignInSwift */; };
 		55F8E3D3D7BD4825E3BAAC46 /* MediNagAlarm.caf in Resources */ = {isa = PBXBuildFile; fileRef = EFB0F64C855F819E91CEF42A /* MediNagAlarm.caf */; };
 		572D229837A95B34C77D2BD2 /* MediNagCore in Frameworks */ = {isa = PBXBuildFile; productRef = F3EA7EADE62E20463173EB66 /* MediNagCore */; };
 		58EBD7211CBC6A9E14202841 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = B5892A530B10858FF0D39A1F /* GoogleSignIn */; };
 		58F3F76FBBB9BF6DB9CFC445 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 92470C45FC578C9D39A7790B /* FirebaseFirestore */; };
+		5BC32BBA1ACC8FB06BB771B5 /* PhoneStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 173A609F5C94C09FE4296876 /* PhoneStatus.swift */; };
 		5C0C1DB930C7B3443EFD9A93 /* MediNagCore in Frameworks */ = {isa = PBXBuildFile; productRef = 89C226ACAEC59BFF0FE82B34 /* MediNagCore */; };
 		5CCA3C99B4DC826EC0EC0E47 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 29F2D0A0FBA33DECBAAAC014 /* README.md */; };
 		5DAEC636212B07C699C7C889 /* BaselineUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CC75C055D9A6013F4F9356 /* BaselineUITests.swift */; };
@@ -113,7 +116,7 @@
 		A6AF89FF22349F3851926A6C /* MediNagAlarmPrototypeLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5756444328AFA25A7F4F8688 /* MediNagAlarmPrototypeLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A7F834F2CC01371860D6A5D4 /* WatchCompanionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B0C5EC339DAA7FD9F11A16 /* WatchCompanionUITests.swift */; };
 		A8347510D7D1BD1F636567A0 /* CompanionModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 558BC0DDA5AACDF627B80897 /* CompanionModelsTests.swift */; };
-		A901FAC9E0979197032C2E85 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 4F3E008C97BF52FE4979BB69 /* GoogleSignIn */; };
+		A901FAC9E0979197032C2E85 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = E7632D3D702E48E5CD175AE3 /* FirebaseMessaging */; };
 		A9EB0BF6AAC502F31536852C /* SystemHealthReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FE5C609176F4C64E8C0DDE /* SystemHealthReporter.swift */; };
 		AA227CC2FE58C16EA23CDDDB /* CompanionTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84D43564C5D864FA222067FC /* CompanionTransport.swift */; };
 		AC2EB3B0D11B7BFA6DD3F548 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6AF4D9D963A502539C320830 /* FirebaseCore */; };
@@ -132,7 +135,7 @@
 		BEB399C421F1E7501615DB67 /* PrototypeMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E0843E634AFA878218D81F /* PrototypeMetadata.swift */; };
 		BED3126F79F402470EC3C662 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 1C4984FB11665ABC22BE0FC3 /* README.md */; };
 		C07D6F3001CD658C697C7615 /* MediNagAlarm.caf in Resources */ = {isa = PBXBuildFile; fileRef = EFB0F64C855F819E91CEF42A /* MediNagAlarm.caf */; };
-		C0BBB3B47D1ABC95A4B149AD /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 4F24EB1995C3BCD04381CA53 /* GoogleSignIn */; };
+		C0BBB3B47D1ABC95A4B149AD /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 8698FCD06DC1CCCD28469BDF /* FirebaseMessaging */; };
 		C127E79D3BCBBF2B8F3179E3 /* PatientAlarmIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A256706D86422AB8A06F347 /* PatientAlarmIntents.swift */; };
 		C1B6FB2505268BC98D555F8E /* MediNagWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 5D20FBA5ABB23984225C8135 /* MediNagWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C4D3D9000CC2319ADEFBC79E /* PrototypeLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8528BAD0FF98ADECECA1D44E /* PrototypeLiveActivity.swift */; };
@@ -143,7 +146,7 @@
 		D4FCCE1E74B3B53DA54770FC /* MediNagCore in Frameworks */ = {isa = PBXBuildFile; productRef = 46A88DBDB0DE478E9055491F /* MediNagCore */; };
 		D531433F1B114DF01607B4F5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2273A57654E11B25A99C6EB /* Assets.xcassets */; };
 		D63AFF02AB8948CFCD687486 /* DiagnosticUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C18430E8599B61843563F96 /* DiagnosticUITests.swift */; };
-		D6574F3C9C67090DFDAEB112 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = D218FED6AE68FAEDC0825281 /* GoogleSignInSwift */; };
+		D6574F3C9C67090DFDAEB112 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 4F3E008C97BF52FE4979BB69 /* GoogleSignIn */; };
 		D79B881859925D93F2E1926B /* PatientAlarmState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6443DD9814F925E65FD3379B /* PatientAlarmState.swift */; };
 		DF740D52CC9703A67D24F41C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2273A57654E11B25A99C6EB /* Assets.xcassets */; };
 		E0C566D8F2483F5E76C48752 /* FirebaseSubjectRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5CA925FF2F858AE24943839 /* FirebaseSubjectRepository.swift */; };
@@ -160,6 +163,7 @@
 		EF1ECA67FD07C826A1BFAF6D /* PrototypeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8ED12E3D5450AE66C58AC46 /* PrototypeUITests.swift */; };
 		F13384E0FD881A2BDC6F691B /* FirebaseSubjectRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5CA925FF2F858AE24943839 /* FirebaseSubjectRepository.swift */; };
 		F47704987466792D6339A911 /* PrototypeMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E0843E634AFA878218D81F /* PrototypeMetadata.swift */; };
+		F4F3EB067AA22D6356DED46E /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = D218FED6AE68FAEDC0825281 /* GoogleSignInSwift */; };
 		FAC147392401A2261952CCFC /* TestStepHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827A83DB040E02286EA2824 /* TestStepHelper.swift */; };
 		FB2795D80590BC446D4F5985 /* CompanionRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A114A877A11FEE3282726CC /* CompanionRecoveryTests.swift */; };
 		FD1047BD45E118639C27508D /* PrototypeMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E0843E634AFA878218D81F /* PrototypeMetadata.swift */; };
@@ -341,6 +345,7 @@
 		122A61DD05C036D5C6EF1A41 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		12FED33D73C05C906D87ECB7 /* LocalNotificationActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNotificationActions.swift; sourceTree = "<group>"; };
 		14A28B788BC626A5A5910CB1 /* ReminderRefreshCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderRefreshCoordinator.swift; sourceTree = "<group>"; };
+		173A609F5C94C09FE4296876 /* PhoneStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneStatus.swift; sourceTree = "<group>"; };
 		17FBDC8AFB9BD883CB83CC5D /* ReliabilityInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = ReliabilityInfo.plist; sourceTree = "<group>"; };
 		195B1836C64226BBFBDE3D67 /* MediNagNotificationPatientUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MediNagNotificationPatientUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1C4984FB11665ABC22BE0FC3 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -469,8 +474,9 @@
 				7B1DC61DA8D7CCAA14DB6D51 /* FirebaseAuth in Frameworks */,
 				E709FF0002002844A7F78594 /* FirebaseCore in Frameworks */,
 				98FAD8255AEBE73FAE13A64D /* FirebaseFirestore in Frameworks */,
-				C0BBB3B47D1ABC95A4B149AD /* GoogleSignIn in Frameworks */,
-				126BEDDEAFCE8B1D594EF25D /* GoogleSignInSwift in Frameworks */,
+				C0BBB3B47D1ABC95A4B149AD /* FirebaseMessaging in Frameworks */,
+				126BEDDEAFCE8B1D594EF25D /* GoogleSignIn in Frameworks */,
+				4FBF61279E5E72FFA67685E7 /* GoogleSignInSwift in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -490,8 +496,9 @@
 				4F3A5E1D48DD2C5B3CBC4C99 /* FirebaseAuth in Frameworks */,
 				0120989338A7709085583A09 /* FirebaseCore in Frameworks */,
 				58F3F76FBBB9BF6DB9CFC445 /* FirebaseFirestore in Frameworks */,
-				A901FAC9E0979197032C2E85 /* GoogleSignIn in Frameworks */,
-				D6574F3C9C67090DFDAEB112 /* GoogleSignInSwift in Frameworks */,
+				A901FAC9E0979197032C2E85 /* FirebaseMessaging in Frameworks */,
+				D6574F3C9C67090DFDAEB112 /* GoogleSignIn in Frameworks */,
+				F4F3EB067AA22D6356DED46E /* GoogleSignInSwift in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -772,6 +779,7 @@
 				A1A3F3C908082E308E39E2C8 /* Info.plist */,
 				12FED33D73C05C906D87ECB7 /* LocalNotificationActions.swift */,
 				110EFC9C1106F17FAA6C0AC3 /* LocalNotificationEngine.swift */,
+				173A609F5C94C09FE4296876 /* PhoneStatus.swift */,
 			);
 			path = LocalNotifications;
 			sourceTree = "<group>";
@@ -844,6 +852,7 @@
 				A613521C8A1A5936B7B045C0 /* FirebaseAuth */,
 				3840D83CB7EBF12A2DCB466A /* FirebaseCore */,
 				BDF2CAD820CBF33F996BC0E9 /* FirebaseFirestore */,
+				8698FCD06DC1CCCD28469BDF /* FirebaseMessaging */,
 				4F24EB1995C3BCD04381CA53 /* GoogleSignIn */,
 				DCCACC546DAE8B14EEDABA62 /* GoogleSignInSwift */,
 			);
@@ -1065,6 +1074,7 @@
 				B164FB35D1724D6DFC72DEC4 /* FirebaseAuth */,
 				F857538044EB1794A6D7BCA9 /* FirebaseCore */,
 				92470C45FC578C9D39A7790B /* FirebaseFirestore */,
+				E7632D3D702E48E5CD175AE3 /* FirebaseMessaging */,
 				4F3E008C97BF52FE4979BB69 /* GoogleSignIn */,
 				D218FED6AE68FAEDC0825281 /* GoogleSignInSwift */,
 			);
@@ -1726,6 +1736,7 @@
 				276B92CCADB037DC43F90E27 /* PatientAlarmState.swift in Sources */,
 				94771BABBFBEDC68EA4AC762 /* PatientApp.swift in Sources */,
 				082BFF267170B3598649CF95 /* PatientSession.swift in Sources */,
+				5BC32BBA1ACC8FB06BB771B5 /* PhoneStatus.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1741,6 +1752,7 @@
 				9EC054F6B9AA41308B66A715 /* PatientAlarmState.swift in Sources */,
 				8E2B7E5E849C08A4AEB8A83E /* PatientApp.swift in Sources */,
 				8EC7F1E8B2820927A5948043 /* PatientSession.swift in Sources */,
+				1719A8F22538AF99768A83D2 /* PhoneStatus.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2604,6 +2616,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LocalNotifications/Push.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -2978,6 +2991,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LocalNotifications/Push.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -3316,6 +3330,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LocalNotifications/Push.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -3874,6 +3889,11 @@
 			package = 688D46E33416EF1F47012E8D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAuth;
 		};
+		8698FCD06DC1CCCD28469BDF /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 688D46E33416EF1F47012E8D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
 		891F89D16D8D0D01FCEB1516 /* MediNagCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MediNagCore;
@@ -3950,6 +3970,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 5BDF1853F47E275B297F4118 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignInSwift;
+		};
+		E7632D3D702E48E5CD175AE3 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 688D46E33416EF1F47012E8D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
 		};
 		F16159FF6F437046BB1C6A4A /* MediNagCore */ = {
 			isa = XCSwiftPackageProductDependency;

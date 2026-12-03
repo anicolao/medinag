@@ -131,6 +131,10 @@ final class PatientSession: ObservableObject {
     let previous = local.context
     let start = previous.flatMap { $0.patientID == user.uid && $0.plan.id == plan.id ? $0.enrolledAt : nil } ?? Date()
     context = .init(patientID: user.uid, plan: plan, enrolledAt: start)
+    #if LOCAL_NOTIFICATION_PATIENT
+    var observed = local; observed.context = context
+    PhoneStatus.shared.observe(observed)
+    #endif
     eventsReceived = false
     let repository = FirebaseFollowedPlanRepository(administratorID: plan.id)
     listeners.append(repository.observeEvents(ignoreEmptyCache: true) { [weak self] result in
@@ -200,6 +204,9 @@ final class PatientSession: ObservableObject {
   }
 
   func signOut() async {
+    #if LOCAL_NOTIFICATION_PATIENT
+    PhoneStatus.shared.stop()
+    #endif
     local = await PatientAlarmEngine.shared.run(.clear)
     listeners.forEach { $0.remove() }; listeners.removeAll()
     context = nil
@@ -240,6 +247,9 @@ final class PatientSession: ObservableObject {
     guard let context = snapshot.context, user.uid == context.patientID else { return false }
     let repository = FirebaseFollowedPlanRepository(administratorID: context.plan.id)
     do {
+      #if LOCAL_NOTIFICATION_PATIENT
+      try await PhoneStatus.shared.upload(snapshot)
+      #endif
       for response in snapshot.responses {
         try Task.checkCancellation()
         guard response.patientID == user.uid, response.administratorID == context.plan.id else { continue }

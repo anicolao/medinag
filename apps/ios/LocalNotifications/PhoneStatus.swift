@@ -1,0 +1,187 @@
+import FirebaseAuth
+import FirebaseFirestore
+import FirebaseMessaging
+import Foundation
+import UIKit
+import UserNotifications
+
+/// A real APNs wake and an already-running Firestore listener are deliberately
+/// separate evidence sources. Neither is proof of audible presentation.
+@MainActor
+final class PhoneStatus: NSObject, MessagingDelegate {
+  static let shared = PhoneStatus()
+  private var token: String?
+  private var pushError = ""
+  private var listener: ListenerRegistration?
+  private var listeningFor = ""
+  private var handling = Set<String>()
+  private struct Receipt: Codable, Sendable {
+    let id: String, administratorID: String, patientID: String, deviceID: String, source: String
+    let received: Date
+    var outcome: String?
+  }
+  private var receipts: [Receipt] = []
+  private var receiptFile: URL? { try? PatientAlarmDisk.url().deletingLastPathComponent().appendingPathComponent("phone-pings.json") }
+  override init() {
+    super.init()
+    if let url = receiptFile, let data = try? Data(contentsOf: url),
+      let saved = try? JSONDecoder().decode([Receipt].self, from: data) { receipts = saved }
+  }
+  private func save() throws {
+    guard let url = receiptFile else { throw CocoaError(.fileNoSuchFile) }
+    try JSONEncoder().encode(receipts).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+  func register(_ application: UIApplication) {
+    #if !E2E
+    Messaging.messaging().delegate = self
+    application.registerForRemoteNotifications()
+    #endif
+  }
+  nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+    Task { @MainActor in self.token = fcmToken; PatientSession.shared.scheduleFlush() }
+  }
+  func registrationFailed(_ error: Error) {
+    pushError = error.localizedDescription
+    PatientSession.shared.scheduleFlush()
+  }
+  func stop() { listener?.remove(); listener = nil; listeningFor = "" }
+
+  func observe(_ state: PatientAlarmState) {
+    guard let context = state.context else { stop(); return }
+    let key = "\(context.patientID)/\(context.plan.id)/\(state.deviceID)"
+    guard key != listeningFor else { return }
+    stop(); listeningFor = key
+    listener = Firestore.firestore().collection("administrators/\(context.plan.id)/phonePings")
+      .whereField("patientUid", isEqualTo: context.patientID)
+      .addSnapshotListener { snapshot, _ in
+        // This path is only a foreground fallback, not a simulated APNs wake.
+        Task { @MainActor in
+          guard UIApplication.shared.applicationState == .active else { return }
+          for doc in snapshot?.documents ?? [] {
+            guard doc.data()["deviceId"] as? String == state.deviceID,
+              doc.data()["completedAt"] == nil,
+              let requested = doc.data()["requestedAt"] as? Timestamp,
+              Date().timeIntervalSince(requested.dateValue()) < 120 else { continue }
+            _ = await self.receive(id: doc.documentID, administratorID: context.plan.id,
+              deviceID: state.deviceID, source: "firestore_foreground")
+          }
+        }
+      }
+  }
+  func receive(id: String, administratorID: String, deviceID: String, source: String) async -> Bool {
+    let cached = await PatientAlarmEngine.shared.snapshot()
+    guard let context = cached.context, context.plan.id == administratorID,
+      cached.deviceID == deviceID, !id.contains("/"), !handling.contains(id) else { return false }
+    handling.insert(id); defer { handling.remove(id) }
+    if receipts.contains(where: { $0.id == id && $0.outcome != nil }) { return true }
+    do {
+      if !receipts.contains(where: { $0.id == id }) {
+        receipts.append(.init(id: id, administratorID: administratorID, patientID: context.patientID,
+          deviceID: deviceID, source: source, received: Date()))
+        try save() // retain actual receipt even if offline or process expires
+      }
+      _ = await PatientAlarmEngine.shared.run(.reconcile) // cached registration before any network
+      PatientSession.shared.scheduleFlush()
+      guard Auth.auth().currentUser?.uid == context.patientID else { return false }
+      let directory = FirebasePatientDirectory()
+      let fresh = try await directory.backgroundRefreshContext(userID: context.patientID, source: .server)
+      try Task.checkCancellation()
+      guard let fresh, fresh.administratorID == administratorID else { return false }
+      var updated = context
+      updated.plan.snoozeIntervalMinutes = fresh.snoozeIntervalMinutes
+      updated.plan.repeatIntervalMinutes = fresh.repeatIntervalMinutes
+      let events = try await FirebaseFollowedPlanRepository(administratorID: administratorID).fetchEvents(source: .server)
+      try Task.checkCancellation()
+      guard Auth.auth().currentUser?.uid == context.patientID,
+        (await PatientAlarmEngine.shared.snapshot()).context?.patientID == context.patientID else { return false }
+      let result = await PatientAlarmEngine.shared.run(.importEvents(updated, events))
+      if let index = receipts.firstIndex(where: { $0.id == id }) {
+        receipts[index].outcome = result.lastFailure == nil ? "verified" : "failed"
+        try save()
+      }
+      try await upload(result, source: source)
+      await PatientSession.shared.reload()
+      return result.lastFailure == nil
+    } catch { PatientSession.shared.scheduleFlush(); return false }
+  }
+
+  func upload(_ state: PatientAlarmState, source: String = "app_execution") async throws {
+    guard let context = state.context, Auth.auth().currentUser?.uid == context.patientID else { return }
+    let db = Firestore.firestore()
+    if let token {
+      try await db.document("patients/\(context.patientID)/pushDevices/\(state.deviceID)")
+        .setData(["token": token, "updatedAt": FieldValue.serverTimestamp()])
+    }
+    let center = UNUserNotificationCenter.current()
+    let pending = await center.pendingNotificationRequests()
+    let settings = await center.notificationSettings()
+    let request = pending.min { (($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture) < (($1.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ?? .distantFuture) }
+    let report: [String: Any] = [
+      "patientUid": context.patientID, "deviceId": state.deviceID, "schedulerMode": "single",
+      "lastSeenAt": FieldValue.serverTimestamp(), "observedAt": Timestamp(date: Date()),
+      "nextAlertAt": (request?.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { Timestamp(date: $0) } as Any? ?? NSNull(),
+      "nextEventId": request?.content.userInfo["eventID"] as? String ?? "",
+      "nextRequestId": request?.identifier ?? "", "pendingCount": pending.count,
+      "nextDoseAt": state.nextDose(at: Date()).map { Timestamp(date: $0.scheduledTime) } as Any? ?? NSNull(),
+      "authorized": settings.authorizationStatus == .authorized,
+      "soundEnabled": settings.soundSetting == .enabled,
+      "criticalEnabled": settings.criticalAlertSetting == .enabled,
+      "timeZone": TimeZone.autoupdatingCurrent.identifier,
+      "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+      "lastFailure": state.lastFailure ?? "", "source": source, "pushError": pushError,
+    ]
+    try await db.document("administrators/\(context.plan.id)/phoneStatus/\(context.patientID)").setData(report, merge: true)
+    // Idempotent immutable receipt timestamp. Server receipt is distinct from
+    // the device's original timestamp when an offline outbox is uploaded later.
+    for receipt in receipts where receipt.patientID == context.patientID && receipt.administratorID == context.plan.id {
+      try await Self.acknowledge(receipt, database: db)
+      if receipt.outcome != nil { receipts.removeAll { $0.id == receipt.id }; try save() }
+    }
+  }
+  nonisolated private static func acknowledge(_ receipt: Receipt, database db: Firestore) async throws {
+      let ref = db.document("administrators/\(receipt.administratorID)/phonePings/\(receipt.id)")
+      _ = try await db.runTransaction { transaction, error in
+        do {
+          let doc = try transaction.getDocument(ref)
+          guard doc.exists, doc.data()?["deviceId"] as? String == receipt.deviceID else { return nil }
+          var data: [String: Any] = [:]
+          if doc.data()?["receivedAt"] == nil {
+            data = ["receivedAt": FieldValue.serverTimestamp(), "receivedOnDeviceAt": Timestamp(date: receipt.received), "receiptSource": receipt.source]
+          }
+          if let outcome = receipt.outcome, doc.data()?["completedAt"] == nil {
+            data["completedAt"] = FieldValue.serverTimestamp(); data["outcome"] = outcome
+          }
+          if !data.isEmpty { transaction.updateData(data, forDocument: ref) }
+          return nil
+        } catch let failure { error?.pointee = failure as NSError; return nil }
+      }
+  }
+}
+
+extension PatientAppDelegate {
+  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    Messaging.messaging().apnsToken = deviceToken
+  }
+  func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    PhoneStatus.shared.registrationFailed(error)
+  }
+  func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+    guard userInfo["kind"] as? String == "medinag-phone-ping",
+      let id = userInfo["pingId"] as? String, let admin = userInfo["administratorId"] as? String,
+      let device = userInfo["deviceId"] as? String else { completionHandler(.noData); return }
+    let completion = PingCompletion(completionHandler)
+    let work = Task { @MainActor in
+      let success = await PhoneStatus.shared.receive(id: id, administratorID: admin, deviceID: device, source: "apns")
+      completion.finish(success ? .newData : .failed)
+    }
+    // A real runtime deadline, not a test delay. Never strand UIKit's callback
+    // behind an offline Firestore request. Late continuations check cancellation.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 25) { work.cancel(); completion.finish(.failed) }
+  }
+}
+@MainActor private final class PingCompletion {
+  private var callback: ((UIBackgroundFetchResult) -> Void)?
+  init(_ callback: @escaping (UIBackgroundFetchResult) -> Void) { self.callback = callback }
+  func finish(_ result: UIBackgroundFetchResult) { let call = callback; callback = nil; call?(result) }
+}
