@@ -2,6 +2,7 @@
 set -euo pipefail
 if [[ "${1:-}" != "--ready" ]]; then
   eval "$(node scripts/setup-e2e-environment.mjs --shell)"
+  node scripts/check-enrollment-endpoint.mjs
   exec node scripts/with-web-server.mjs -- bash "$0" --ready
 fi
 diagnostics() { node scripts/inspect-alarm-patient-e2e.mjs || true; }
@@ -34,10 +35,8 @@ xcrun xcresulttool get test-results summary \
 # XCTest terminates its tested application during teardown. Explicitly reopen
 # the real app before testing the foreground Firestore check path. No remote
 # notification callback or medication data is injected here.
-if [[ "$MEDINAG_PATIENT_SCHEME" == 'MediNagNotificationPatient' ]]; then
-  node --input-type=module -e '
+node --input-type=module -e '
     import { execFileSync } from "node:child_process";
     execFileSync("xcrun", ["simctl", "launch", process.env.MEDINAG_SIMULATOR_ID,
       "org.boardgamescafe.medinag", ...JSON.parse(process.env.TEST_RUNNER_MEDINAG_PATIENT_LAUNCH_ARGUMENTS)], { stdio: "inherit" });'
-fi
 npx playwright test tests/e2e/008-alarmkit-patient/completion.spec.ts

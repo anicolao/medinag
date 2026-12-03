@@ -123,6 +123,13 @@ struct PatientView: View {
               .accessibilityIdentifier("follow-plan-\(plan.id)")
           }
           .navigationTitle("Choose your schedule")
+          .disabled(session.busy)
+          .overlay {
+            if session.busy { ProgressView("Preparing your schedule…") }
+          }
+          .safeAreaInset(edge: .bottom) {
+            if !session.message.isEmpty { Text(session.message).padding() }
+          }
         }
       }
       .padding(24)

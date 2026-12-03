@@ -128,8 +128,22 @@ Deployment verification on 2026-12-03: `MEDINAG_APNS_CREDENTIALS` version 1 is
 ENABLED, the ping sender is ACTIVE after redeployment, its runtime project is
 configured, and its service account has the secret-accessor binding. This verifies
 credential configuration, not an APNs send, app wake, sound, or dose delivery.
-Native CI remains failing; dashboard CI passes. No new TestFlight build has yet
-been uploaded, and physical background-ping acceptance is still outstanding.
+TestFlight 0.1.0 (33) was uploaded, processed as VALID and assigned to Alex Phone
+Trial on 2026-12-03. Physical background-ping acceptance is still outstanding.
+Dashboard CI passes. Native CI exposed an enrollment race: committing the follow
+relationship did not mean asynchronous Firestore triggers had prepared events.
+Enrollment now awaits the real authenticated `prepareFollowedSchedule` callable
+and its materialization commit before starting the medication-event listener.
+Existing triggers still repair schedules and propagate later changes.
+
+The connected runner preflights the actual callable's unauthenticated and
+unlinked-account rejections before timed stories. It creates no patient profile,
+relationship, schedule or medication event. This warms emulator SDK infrastructure
+(like the existing missing-document Firestore read); it is not evidence of a
+cold Cloud Functions start meeting a two-second production latency target.
+Native teardown reopens the real app for all variants so its durable outbox can
+resume; audit evidence is awaited through a real Firestore snapshot with the
+unchanged two-second deadline, not assumed committed with the medication write.
 
 Critical Alerts approval is a separate gate. The ordinary TestFlight target can
 be suppressed by Focus/silent mode. The critical target must not be distributed

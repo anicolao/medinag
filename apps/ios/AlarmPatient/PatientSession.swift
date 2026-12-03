@@ -101,6 +101,7 @@ final class PatientSession: ObservableObject {
       let available = try await directory.availablePlans(for: user.uid)
       plans = available
       if let following, let plan = available.first(where: { $0.id == following }) {
+        if local.context == nil { try await FirebaseBootstrap.prepareFollowedSchedule() }
         await observe(plan, user: user)
       } else if local.context?.patientID == user.uid, let cached = local.context {
         await observe(cached.plan, user: user)

@@ -10,6 +10,7 @@ import { logger } from 'firebase-functions';
 import { defineSecret } from 'firebase-functions/params';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   escalateMedicationEvent,
   escalationIncidentId,
@@ -238,6 +239,24 @@ async function reconcileWithIncident(administratorId: string): Promise<void> {
     throw error;
   }
 }
+
+// Enrollment must not mistake a committed follow relationship for a prepared
+// schedule. Firestore triggers remain the repair/update path, but their delivery
+// is asynchronous; this authenticated request acknowledges the actual batch.
+export const prepareFollowedSchedule = onCall(async request => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const patient = await database.doc(`patients/${request.auth.uid}`).get();
+  const administratorId = patient.data()?.followingAdministratorUid;
+  if (typeof administratorId !== 'string') {
+    throw new HttpsError('failed-precondition', 'Choose a schedule first.');
+  }
+  const administrator = await database.doc(`administrators/${administratorId}`).get();
+  if (administrator.data()?.patientUid !== request.auth.uid || administrator.data()?.published !== true) {
+    throw new HttpsError('permission-denied', 'This schedule is not shared with this account.');
+  }
+  await reconcileWithIncident(administratorId);
+  return { prepared: true };
+});
 
 export const reconcileDoseWrite = onDocumentWritten(
   'administrators/{administratorId}/doses/{doseId}',

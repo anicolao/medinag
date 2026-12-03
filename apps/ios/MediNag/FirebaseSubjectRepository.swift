@@ -126,6 +126,7 @@ final class FirebasePatientDirectory: @unchecked Sendable {
         return nil
       }
     }
+    try await FirebaseBootstrap.prepareFollowedSchedule()
   }
 
   func leave(_ plan: PublishedPlan, userID: String) async throws {

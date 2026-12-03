@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { collection, connectFirestoreEmulator, getDocs, getFirestore } from 'firebase/firestore';
+import { collection, connectFirestoreEmulator, getDocs, getFirestore, onSnapshot } from 'firebase/firestore';
 
 test('the early completion and actual alarm evidence return to the administrator', async ({ page }, info) => {
   const scheme = process.env.MEDINAG_PATIENT_SCHEME;
@@ -23,8 +23,18 @@ test('the early completion and actual alarm evidence return to the administrator
   const db = getFirestore(app);
   const [host, port] = state.emulators.firestoreHost.split(':');
   connectFirestoreEmulator(db, host, Number(port));
-  const evidence = (await getDocs(collection(db, 'administrators', state.administratorId, 'deviceEvents')))
-    .docs.map(doc => doc.data());
+  // Completed medication and audit outbox have separate real server commits.
+  // Observe the actual audit ACK rather than treating an immediate read after
+  // the medication ACK as proof the entire durable outbox has drained.
+  const evidence = await new Promise<Record<string, any>[]>((resolve, reject) => {
+    let unsubscribe = () => {};
+    const deadline = setTimeout(() => { unsubscribe(); reject(new Error('Patient response audit did not reach Firestore within 2000ms.')); }, 2_000);
+    unsubscribe = onSnapshot(collection(db, 'administrators', state.administratorId, 'deviceEvents'), snapshot => {
+      const values = snapshot.docs.map(doc => doc.data());
+      if (!values.some(event => event.kind === 'patient_response_saved')) return;
+      clearTimeout(deadline); unsubscribe(); resolve(values);
+    }, error => { clearTimeout(deadline); unsubscribe(); reject(error); });
+  });
   expect(evidence.some(event => event.kind === 'registration_verified')).toBeTruthy();
   expect(evidence.some(event => event.kind === 'patient_response_saved')).toBeTruthy();
   expect(evidence.some(event => event.kind === 'dose_cancellation_verified')).toBeTruthy();
