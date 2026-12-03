@@ -133,88 +133,84 @@ function doseFromDocument(id: string, data: DocumentData): DoseDefinition | null
 
 async function reconcileAdministrator(
   administratorId: string,
-  now = new Date()
+  now = new Date(),
+  requiredPatientUid?: string
 ): Promise<void> {
   const administratorReference = database.doc(`administrators/${administratorId}`);
-  const administratorSnapshot = await administratorReference.get();
-  if (!administratorSnapshot.exists) return;
-  const administrator = administratorSnapshot.data() ?? {};
-  const patientUid = typeof administrator.patientUid === 'string'
-    ? administrator.patientUid
-    : null;
-  const published = administrator.published === true;
-  let patientTimeZone: string | null = null;
-  if (patientUid) {
-    const patient = await database.doc(`patients/${patientUid}`).get();
-    const value = patient.data()?.timeZone;
-    patientTimeZone = typeof value === 'string' && value.length > 0 ? value : null;
-  }
-
-  const dosesSnapshot = await administratorReference.collection('doses').get();
   const eventsReference = administratorReference.collection('medicationEvents');
-  const eventsSnapshot = await eventsReference.get();
-  const desired = new Map<string, ReturnType<typeof buildOccurrences>[number]>();
-
-  if (published && patientUid && patientTimeZone) {
-    for (const document of dosesSnapshot.docs) {
-      const dose = doseFromDocument(document.id, document.data());
-      if (!dose) {
-        await recordIncident(administratorId, `invalid-dose-${document.id}`, {
-          code: 'invalid_dose',
-          message: `Dose ${document.id} could not be materialized.`,
-          severity: 'critical',
-          source: 'backend',
-          patientUid,
-          context: { doseId: document.id }
-        });
-        continue;
+  const invalidDoses = await database.runTransaction(async transaction => {
+    // Independent reads share one transaction/snapshot rather than seven serial
+    // SDK round trips in enrollment. A concurrent medication response forces a
+    // retry, so an older pending snapshot cannot overwrite its completed state.
+    const [administratorSnapshot, dosesSnapshot, eventsSnapshot, requiredPatient] = await Promise.all([
+      transaction.get(administratorReference),
+      transaction.get(administratorReference.collection('doses')),
+      transaction.get(eventsReference),
+      requiredPatientUid ? transaction.get(database.doc(`patients/${requiredPatientUid}`)) : Promise.resolve(null)
+    ]);
+    const administrator = administratorSnapshot.data() ?? {};
+    const patientUid = typeof administrator.patientUid === 'string' ? administrator.patientUid : null;
+    const published = administrator.published === true;
+    if (requiredPatientUid && (!published || patientUid !== requiredPatientUid
+      || requiredPatient?.data()?.followingAdministratorUid !== administratorId)) {
+      throw new HttpsError('permission-denied', 'This schedule is not shared with this account.');
+    }
+    if (!administratorSnapshot.exists) return [];
+    const patient = requiredPatient ?? (patientUid ? await transaction.get(database.doc(`patients/${patientUid}`)) : null);
+    const zone = patient?.data()?.timeZone;
+    const patientTimeZone = typeof zone === 'string' && zone.length > 0 ? zone : null;
+    const invalid: { id: string; patientUid: string }[] = [];
+    const desired = new Map<string, ReturnType<typeof buildOccurrences>[number]>();
+    if (published && patientUid && patientTimeZone) {
+      for (const document of dosesSnapshot.docs) {
+        const dose = doseFromDocument(document.id, document.data());
+        if (!dose) { invalid.push({ id: document.id, patientUid }); continue; }
+        for (const occurrence of buildOccurrences(dose, patientTimeZone, now, horizonDays)) {
+          desired.set(occurrence.id, occurrence);
+        }
       }
-      for (const occurrence of buildOccurrences(
-        dose,
-        patientTimeZone,
-        now,
-        horizonDays
-      )) desired.set(occurrence.id, occurrence);
     }
-  }
-
-  const batch = database.batch();
-  for (const document of eventsSnapshot.docs) {
-    const data = document.data();
-    const scheduled = data.scheduledTime instanceof Timestamp
-      ? data.scheduledTime.toDate()
-      : null;
-    const actionable = data.status !== 'completed';
-    if (actionable && scheduled && scheduled > now && !desired.has(document.id)) {
-      batch.delete(document.ref);
+    for (const document of eventsSnapshot.docs) {
+      const data = document.data();
+      const scheduled = data.scheduledTime instanceof Timestamp ? data.scheduledTime.toDate() : null;
+      if (data.status !== 'completed' && scheduled && scheduled > now && !desired.has(document.id)) {
+        transaction.delete(document.ref);
+      }
     }
-  }
-
-  for (const occurrence of desired.values()) {
-    const reference = eventsReference.doc(occurrence.id);
-    const existing = eventsSnapshot.docs.find(({ id }) => id === occurrence.id);
-    if (existing?.data().status === 'completed') continue;
-    batch.set(reference, {
-      scheduleId: occurrence.scheduleId,
-      medicationName: occurrence.medicationName,
-      occurrenceDate: occurrence.occurrenceDate,
-      scheduledLocalTime: occurrence.scheduledLocalTime,
-      timeZone: occurrence.timeZone,
-      scheduledTime: Timestamp.fromDate(occurrence.scheduledTime),
-      status: existing?.data().status === 'snoozed' ? 'snoozed' : 'pending',
-      snoozeCount: Number(existing?.data().snoozeCount ?? 0),
-      lastSnoozedAt: existing?.data().lastSnoozedAt ?? null,
-      completedAt: null,
-      escalatedAt: existing?.data().escalatedAt ?? null,
-      escalationIncidentId: existing?.data().escalationIncidentId ?? null,
-      createdAt: existing?.data().createdAt ?? FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
+    const existingById = new Map(eventsSnapshot.docs.map(document => [document.id, document.data()]));
+    for (const occurrence of desired.values()) {
+      const existing = existingById.get(occurrence.id);
+      if (existing?.status === 'completed') continue;
+      transaction.set(eventsReference.doc(occurrence.id), {
+        scheduleId: occurrence.scheduleId,
+        medicationName: occurrence.medicationName,
+        occurrenceDate: occurrence.occurrenceDate,
+        scheduledLocalTime: occurrence.scheduledLocalTime,
+        timeZone: occurrence.timeZone,
+        scheduledTime: Timestamp.fromDate(occurrence.scheduledTime),
+        status: existing?.status === 'snoozed' ? 'snoozed' : 'pending',
+        snoozeCount: Number(existing?.snoozeCount ?? 0),
+        lastSnoozedAt: existing?.lastSnoozedAt ?? null,
+        completedAt: null,
+        escalatedAt: existing?.escalatedAt ?? null,
+        escalationIncidentId: existing?.escalationIncidentId ?? null,
+        createdAt: existing?.createdAt ?? FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+    return invalid;
+  });
+  // Do not emit incidents/SMS inside a retryable transaction callback.
+  for (const dose of invalidDoses) {
+    await recordIncident(administratorId, `invalid-dose-${dose.id}`, {
+      code: 'invalid_dose', message: `Dose ${dose.id} could not be materialized.`,
+      severity: 'critical', source: 'backend', patientUid: dose.patientUid,
+      context: { doseId: dose.id }
     });
   }
-  await batch.commit();
 }
 
-async function reconcileWithIncident(administratorId: string): Promise<void> {
+async function reconcileWithIncident(administratorId: string, requiredPatientUid?: string): Promise<void> {
   try {
     const configuredNow = process.env.MEDINAG_E2E_LOGICAL_NOW;
     if (configuredNow && process.env.FUNCTIONS_EMULATOR !== 'true') {
@@ -224,8 +220,10 @@ async function reconcileWithIncident(administratorId: string): Promise<void> {
     if (Number.isNaN(now.getTime())) {
       throw new Error('MEDINAG_E2E_LOGICAL_NOW must be an ISO-8601 timestamp.');
     }
-    await reconcileAdministrator(administratorId, now);
+    await reconcileAdministrator(administratorId, now, requiredPatientUid);
   } catch (error) {
+    // A rejected caller is not an administrator's system failure.
+    if (error instanceof HttpsError) throw error;
     logger.error('Medication occurrence reconciliation failed.', {
       administratorId,
       error
@@ -250,11 +248,7 @@ export const prepareFollowedSchedule = onCall(async request => {
   if (typeof administratorId !== 'string') {
     throw new HttpsError('failed-precondition', 'Choose a schedule first.');
   }
-  const administrator = await database.doc(`administrators/${administratorId}`).get();
-  if (administrator.data()?.patientUid !== request.auth.uid || administrator.data()?.published !== true) {
-    throw new HttpsError('permission-denied', 'This schedule is not shared with this account.');
-  }
-  await reconcileWithIncident(administratorId);
+  await reconcileWithIncident(administratorId, request.auth.uid);
   return { prepared: true };
 });
 
@@ -277,7 +271,7 @@ export const reconcilePatientWrite = onDocumentWritten(
       before?.followingAdministratorUid,
       after?.followingAdministratorUid
     ].filter((value): value is string => typeof value === 'string'));
-    await Promise.all([...administratorIds].map(reconcileWithIncident));
+    await Promise.all([...administratorIds].map(id => reconcileWithIncident(id)));
   }
 );
 
