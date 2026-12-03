@@ -258,7 +258,8 @@ final class PatientSession: ObservableObject {
       // Medication responses have priority. A separate status-path permission
       // or token-write failure must not prevent their server commit or the
       // remaining durable evidence upload. Ping handling reports independently.
-      try? await PhoneStatus.shared.upload(snapshot)
+      do { try await PhoneStatus.shared.upload(snapshot) }
+      catch { PhoneStatus.shared.reportUploadFailure(error) }
       #endif
       let evidence = Array(snapshot.evidence.prefix(100))
       if !evidence.isEmpty {

@@ -1,6 +1,7 @@
 import FirebaseAuth
 import FirebaseFirestore
 import Foundation
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -11,6 +12,7 @@ final class PhoneStatus: NSObject {
   static let shared = PhoneStatus()
   private var token: String?
   private var pushError = ""
+  private let logger = Logger(subsystem: "org.boardgamescafe.medinag", category: "PhoneStatus")
   private var listener: ListenerRegistration?
   private var listeningFor = ""
   private var handling = Set<String>()
@@ -44,6 +46,10 @@ final class PhoneStatus: NSObject {
   func registrationFailed(_ error: Error) {
     pushError = error.localizedDescription
     PatientSession.shared.scheduleFlush()
+  }
+  func reportUploadFailure(_ error: Error) {
+    pushError = "Phone status upload failed: \(error.localizedDescription)"
+    logger.error("\(self.pushError, privacy: .public)")
   }
   func stop() { listener?.remove(); listener = nil; listeningFor = ""; listenerReady = false }
 
