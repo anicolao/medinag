@@ -25,6 +25,7 @@ export DEVELOPER_DIR="${MEDINAG_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Con
 export MEDINAG_PATIENT_RESULT_BUNDLE="${MEDINAG_PATIENT_RESULT_BUNDLE:-apps/ios/DerivedData/AlarmPatientConnected-$(date +%Y%m%d-%H%M%S).xcresult}"
 xcodebuild test-without-building -project apps/ios/MediNag.xcodeproj -scheme "$MEDINAG_PATIENT_SCHEME" \
   -configuration E2E -destination "platform=iOS Simulator,id=$MEDINAG_SIMULATOR_ID" \
+  -parallel-testing-enabled NO \
   -derivedDataPath "apps/ios/DerivedData/$MEDINAG_PATIENT_SCHEME" \
   -resultBundlePath "$MEDINAG_PATIENT_RESULT_BUNDLE" -quiet
 xcrun xcresulttool get test-results summary \

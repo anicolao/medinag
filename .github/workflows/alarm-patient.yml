@@ -29,6 +29,10 @@ jobs:
         scheme: [MediNagAlarmPatient, MediNagAlarmReliability, MediNagAlarmPresentation, MediNagNotificationPatient]
     env:
       MEDINAG_PATIENT_SCHEME: ${{ matrix.scheme }}
+      # Hosted Apple runners share limited RAM between Xcode, Simulator,
+      # Chromium and the real Firebase emulators. Bound the JVM rather than
+      # letting host-memory ergonomics cause swapping during timed UI steps.
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m
     runs-on: macos-26
     timeout-minutes: 40
     steps:
