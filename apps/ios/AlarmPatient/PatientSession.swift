@@ -247,9 +247,6 @@ final class PatientSession: ObservableObject {
     guard let context = snapshot.context, user.uid == context.patientID else { return false }
     let repository = FirebaseFollowedPlanRepository(administratorID: context.plan.id)
     do {
-      #if LOCAL_NOTIFICATION_PATIENT
-      try await PhoneStatus.shared.upload(snapshot)
-      #endif
       for response in snapshot.responses {
         try Task.checkCancellation()
         guard response.patientID == user.uid, response.administratorID == context.plan.id else { continue }
@@ -257,6 +254,12 @@ final class PatientSession: ObservableObject {
         snapshot = await PatientAlarmEngine.shared.run(.acknowledgedResponse(response.id))
       }
       let db = Firestore.firestore()
+      #if LOCAL_NOTIFICATION_PATIENT
+      // Medication responses have priority. A separate status-path permission
+      // or token-write failure must not prevent their server commit or the
+      // remaining durable evidence upload. Ping handling reports independently.
+      try? await PhoneStatus.shared.upload(snapshot)
+      #endif
       let evidence = Array(snapshot.evidence.prefix(100))
       if !evidence.isEmpty {
         try await PatientEvidenceRepository.upload(evidence, administratorID: context.plan.id,

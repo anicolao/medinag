@@ -24,12 +24,14 @@ lane :configure_apns do
   UI.user_error!('Apple returned an unexpected key ID.') unless key.id.match?(/\A[A-Z0-9]{10}\z/)
   directory = File.expand_path('~/.config/medinag/apns')
   FileUtils.mkdir_p(directory, mode: 0700)
+  File.chmod(0700, directory)
   filename = File.join(directory, "AuthKey_#{key.id}.p8")
   unless File.exist?(filename)
     UI.user_error!('The existing key can no longer be downloaded. Locate its saved .p8 file; this command will not revoke it or create replacement keys blindly.') unless key.can_download
     contents = key.download
     File.open(filename, File::WRONLY | File::CREAT | File::EXCL, 0600) { |file| file.write(contents) }
   end
+  File.chmod(0600, filename)
   root = File.expand_path('..', __dir__)
   sh('node', File.join(root, 'scripts/configure-apns-credentials.mjs'), '--key-id', key.id, '--private-key', filename)
   UI.success('APNs credential configured. No existing credentials revoked. A real locked-phone ping/acknowledgment is still required to verify background behavior.')
