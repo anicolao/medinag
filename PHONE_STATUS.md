@@ -135,12 +135,22 @@ relationship did not mean asynchronous Firestore triggers had prepared events.
 Enrollment now awaits the real authenticated `prepareFollowedSchedule` callable
 and its materialization commit before starting the medication-event listener.
 Existing triggers still repair schedules and propagate later changes.
+Materialization now reads the administrator, events, doses, and known patient
+in parallel inside a Firestore transaction. Authorization is checked against
+that transaction's relationship snapshot; a concurrent response causes a retry
+rather than being overwritten by an old pending snapshot. Incident/SMS side
+effects run only after commit, never inside a retryable transaction callback.
 
 The connected runner preflights the actual callable's unauthenticated and
 unlinked-account rejections before timed stories. It creates no patient profile,
 relationship, schedule or medication event. This warms emulator SDK infrastructure
 (like the existing missing-document Firestore read); it is not evidence of a
 cold Cloud Functions start meeting a two-second production latency target.
+CI gives Firebase CLI backend discovery up to sixty seconds for cold emulator
+module loading. This is infrastructure startup, not a user-story condition;
+application actions and assertions remain capped at two seconds. The dashboard
+likewise exposes actual module/authentication/workspace/snapshot milestones
+instead of showing a hardcoded person's "online" welcome while SDK work runs.
 Native teardown reopens the real app for all variants so its durable outbox can
 resume; audit evidence is awaited through a real Firestore snapshot with the
 unchanged two-second deadline, not assumed committed with the medication write.
@@ -159,7 +169,12 @@ deadline. The monitor recorded the miss and opened an incident at 19:20:17.005;
 the SMS provider accepted the alert at 19:20:20.754 (not proof of SMS handset
 delivery). These are real observations, not injected callbacks. Phone lock state
 and the cause of the second missing receipt cannot be determined from these
-server records. A missed ping is not proof the pending medication alert failed.
+server records. The second ping subsequently recorded an APNs receipt on the
+phone at 19:38:57.998692, reached the server at 19:38:59.287, and completed
+verified reconciliation at 19:38:59.901. Thus its device-recorded receipt was
+about 21m36s after request creation, not merely a late server-write timestamp.
+The missed-deadline history is retained. A missed ping is not proof the pending
+medication alert failed.
 Build 34 subsequently processed successfully and was assigned to Alex Phone
 Trial. See the PR release notes for the latest uploaded build and CI result.
 

@@ -14,6 +14,9 @@ const invoke = async token => {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ data: {} }), signal: AbortSignal.timeout(30_000)
   });
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error(`Enrollment endpoint infrastructure failed (HTTP ${response.status}); inspect Functions emulator startup logs.`);
+  }
   return response.json();
 };
 assert.equal((await invoke()).error?.status, 'UNAUTHENTICATED');
