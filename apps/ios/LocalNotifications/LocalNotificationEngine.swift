@@ -83,6 +83,7 @@ actor PatientAlarmEngine {
       case .observed(let id, let eventID, let date):
         try trace("notification_observed", eventID: eventID,
           detail: "\(id) systemDate=\(date.ISO8601Format()); not audible-delivery proof")
+        try await reconcile() // a real foreground callback is an execution opportunity
       case .acknowledgedResponse(let id):
         state.responses.removeAll { $0.id == id }
         try trace("response_server_acknowledged", detail: id)
@@ -116,6 +117,11 @@ actor PatientAlarmEngine {
       guard try AlarmManager.shared.alarms.isEmpty else { throw Failure("Legacy AlarmKit alarms remain.") }
     }
     let settings = await center.notificationSettings()
+    if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled
+      || settings.soundSetting != .enabled {
+      center.removeAllPendingNotificationRequests()
+      center.removeAllDeliveredNotifications()
+    }
     if settings.authorizationStatus == .notDetermined {
       state.lastFailure = "Notification permission has not been granted."
       state.verifiedAlarmIDs = []; state.verifiedThrough = nil
@@ -205,6 +211,14 @@ actor PatientAlarmEngine {
       try trace("registration_add_accepted", eventID: binding.eventID, detail: binding.id.uuidString)
     }
     let actual = await center.pendingNotificationRequests()
+    if actual.isEmpty, bindings.contains(where: { $0.deadline <= Date() }) {
+      // Consumption at its deadline can race readback; absence is not an SDK
+      // failure or proof of presentation. Prepare the next single request.
+      state.bindings = []
+      try trace("request_consumed_during_readback", detail: "No pending request at/after deadline; delivery unknown")
+      try await reconcile()
+      return
+    }
     guard Set(actual.map(\.identifier)) == desired, actual.count <= LocalNotificationPlan.capacity else {
       throw Failure("Local notification pending inventory differs from the requested plan.")
     }
