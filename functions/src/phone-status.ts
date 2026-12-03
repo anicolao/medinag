@@ -57,7 +57,11 @@ export const dispatchPhonePing = onDocumentCreated(
       await ref.update({ dispatchState: 'provider_accepted', providerMessageId: messageId,
         dispatchedAt: FieldValue.serverTimestamp() });
     } catch (error) {
-      await ref.update({ dispatchState: 'failed', dispatchError: String(error).slice(0, 500),
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+      // Do not leak a provider registration token through a raw error string.
+      const detail = code ? `Push dispatch failed or could not be confirmed (${code}). Check APNs credentials and phone registration.`
+        : 'Push dispatch unavailable. A real APNs/FCM phone token and configured provider credentials are required.';
+      await ref.update({ dispatchState: 'failed', dispatchError: detail,
         dispatchedAt: FieldValue.serverTimestamp() });
     }
   });
