@@ -141,10 +141,12 @@ final class PhoneStatus: NSObject {
       "criticalEnabled": settings.criticalAlertSetting == .enabled,
       "timeZone": TimeZone.autoupdatingCurrent.identifier,
       "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
-      "lastFailure": state.lastFailure ?? "", "source": source, "pushError": pushError,
+      "lastFailure": state.lastFailure ?? "", "source": source,
+      "pushError": pushError.hasPrefix("Phone status upload failed:") ? "" : pushError,
       "foregroundListenerReady": listenerReady && UIApplication.shared.applicationState == .active,
     ]
     try await db.document("administrators/\(context.plan.id)/phoneStatus/\(context.patientID)").setData(report, merge: true)
+    if pushError.hasPrefix("Phone status upload failed:") { pushError = "" }
     // Idempotent immutable receipt timestamp. Server receipt is distinct from
     // the device's original timestamp when an offline outbox is uploaded later.
     for receipt in receipts where receipt.patientID == context.patientID && receipt.administratorID == context.plan.id {
