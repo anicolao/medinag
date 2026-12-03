@@ -19,6 +19,7 @@ import {
 import { ALERT_OCCURRENCE_HORIZON_DAYS, buildOccurrences, type DoseDefinition } from './materialization.js';
 
 initializeApp();
+export { dispatchPhonePing, monitorPhonePings, reconcilePhoneStatus } from './phone-status.js';
 
 const database = getFirestore();
 const horizonDays = ALERT_OCCURRENCE_HORIZON_DAYS;
@@ -388,6 +389,8 @@ export const monitorDeviceCoverage = onSchedule(
       const administrator = document.ref.parent.parent;
       if (!administrator) return;
       const data = document.data();
+      const phone = await administrator.collection('phoneStatus').doc(document.id).get();
+      if (phone.data()?.schedulerMode === 'single') return; // no obsolete 48-hour queue requirement
       await recordIncident(administrator.id, `coverage-${document.id}`, {
         code: 'schedule_coverage_low',
         message: 'The patient phone has less than 48 hours of confirmed reminders.',

@@ -2,6 +2,15 @@
   "indexes": [],
   "fieldOverrides": [
     {
+      "collectionGroup": "phonePings",
+      "fieldPath": "deadlineAt",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
       "collectionGroup": "deviceCoverage",
       "fieldPath": "scheduledThrough",
       "indexes": [
