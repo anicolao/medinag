@@ -95,12 +95,18 @@ final class PatientSession: ObservableObject {
     signedIn = true
     do {
       let directory = FirebasePatientDirectory()
-      let following = try await directory.ensurePatient(userID: user.uid,
-        displayName: user.displayName ?? "Patient", email: user.email ?? "",
+      let userID = user.uid, displayName = user.displayName ?? "Patient", email = user.email ?? ""
+      // Published plan discovery does not depend on creating/updating the
+      // patient profile. Do both real SDK operations concurrently, and finish
+      // both before enabling a follow action.
+      async let profile = directory.ensurePatient(userID: userID,
+        displayName: displayName, email: email,
         timeZone: TimeZone.autoupdatingCurrent.identifier)
-      let available = try await directory.availablePlans(for: user.uid)
+      async let discovery = directory.availablePlans(for: userID)
+      let (following, available) = try await (profile, discovery)
       plans = available
       if let following, let plan = available.first(where: { $0.id == following }) {
+        if local.context == nil { try await FirebaseBootstrap.prepareFollowedSchedule() }
         await observe(plan, user: user)
       } else if local.context?.patientID == user.uid, let cached = local.context {
         await observe(cached.plan, user: user)
@@ -131,6 +137,10 @@ final class PatientSession: ObservableObject {
     let previous = local.context
     let start = previous.flatMap { $0.patientID == user.uid && $0.plan.id == plan.id ? $0.enrolledAt : nil } ?? Date()
     context = .init(patientID: user.uid, plan: plan, enrolledAt: start)
+    #if LOCAL_NOTIFICATION_PATIENT
+    var observed = local; observed.context = context
+    PhoneStatus.shared.observe(observed)
+    #endif
     eventsReceived = false
     let repository = FirebaseFollowedPlanRepository(administratorID: plan.id)
     listeners.append(repository.observeEvents(ignoreEmptyCache: true) { [weak self] result in
@@ -200,6 +210,9 @@ final class PatientSession: ObservableObject {
   }
 
   func signOut() async {
+    #if LOCAL_NOTIFICATION_PATIENT
+    PhoneStatus.shared.stop()
+    #endif
     local = await PatientAlarmEngine.shared.run(.clear)
     listeners.forEach { $0.remove() }; listeners.removeAll()
     context = nil
@@ -247,6 +260,13 @@ final class PatientSession: ObservableObject {
         snapshot = await PatientAlarmEngine.shared.run(.acknowledgedResponse(response.id))
       }
       let db = Firestore.firestore()
+      #if LOCAL_NOTIFICATION_PATIENT
+      // Medication responses have priority. A separate status-path permission
+      // or token-write failure must not prevent their server commit or the
+      // remaining durable evidence upload. Ping handling reports independently.
+      do { try await PhoneStatus.shared.upload(snapshot) }
+      catch { PhoneStatus.shared.reportUploadFailure(error) }
+      #endif
       let evidence = Array(snapshot.evidence.prefix(100))
       if !evidence.isEmpty {
         try await PatientEvidenceRepository.upload(evidence, administratorID: context.plan.id,

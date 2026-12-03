@@ -25,12 +25,16 @@ struct MediNagCoreChecks {
       scheduledTime: now.addingTimeInterval(3600), status: .pending, snoozeCount: 0)
     let before = now.addingTimeInterval(-60)
     let plan = LocalNotificationPlan.make(events: [dose, next], at: before, repeatInterval: 180)
-    try await expect(plan.complete && plan.slots.count == 22,
-      "Two actual dose windows reserve T through T+30 at three-minute intervals")
+    try await expect(plan.complete && plan.slots.count == 1,
+      "Exactly one pending request regardless of future dose count")
     try await expect(plan.slots.filter { $0.eventID == dose.id }.map(\.deadline)
-      == (0...10).map { now.addingTimeInterval(Double($0) * 180) }, "Ignored reminders are pre-registered")
+      == [now], "Initial alert retains the exact dose time")
     let overflow = LocalNotificationPlan.make(events: [dose, next], at: before, repeatInterval: 60)
-    try await expect(!overflow.complete && overflow.slots.count == 60, "One-minute settings visibly exceed the reserved capacity")
+    try await expect(overflow.complete && overflow.slots.count == 1, "Repeat settings cannot create a hidden queue")
+    let after = LocalNotificationPlan.make(events: [dose, next], at: now.addingTimeInterval(1), repeatInterval: 180)
+    try await expect(after.slots.map(\.eventID) == [next.id], "Ignored old dose never spends the sole slot on a repeat")
+    let noBudget = LocalNotificationPlan.make(events: [dose, next], at: before, repeatInterval: 180, budget: 0)
+    try await expect(noBudget.slots.isEmpty && !noBudget.complete, "In-flight reservation cannot create a second request")
     var done = next; done.status = .completed
     let retired = LocalNotificationPlan.make(events: [dose, done], at: next.scheduledTime, repeatInterval: 180)
     try await expect(retired.slots.isEmpty, "Completion of latest dose never uncovers yesterday's pending dose")
@@ -49,6 +53,8 @@ struct MediNagCoreChecks {
     try await expect(laterSnooze.snoozeDeadline == now.addingTimeInterval(600), "08:03 Snooze leaves seven minutes")
     let rebuilt = LocalNotificationPlan.make(events: [tap.updatedEvent, next], at: tap.respondedAt, repeatInterval: 180)
     try await expect(rebuilt.slots == snoozed.slots, "The durable response rebuilds the same deadlines after restart")
+    let expired = LocalNotificationPlan.make(events: [tap.updatedEvent, next], at: now.addingTimeInterval(1201), repeatInterval: 180)
+    try await expect(expired.slots.map(\.eventID) == [next.id], "Expired snooze never resurrects an old alarm")
   }
 
   private static func checkAlarmKitPolicy() async throws {

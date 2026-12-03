@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, agent/local-critical-notifications]
   workflow_dispatch:
 
 permissions:

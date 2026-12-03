@@ -66,6 +66,44 @@ const medicationEvent = {
   updatedAt: now
 };
 
+test('phone status cannot be forged by an administrator and tokens stay private', async () => {
+  const patient = environment.authenticatedContext('steve').firestore();
+  const owner = environment.authenticatedContext('lori').firestore();
+  const outsider = environment.authenticatedContext('other').firestore();
+  const path = ['administrators', 'lori', 'phoneStatus', 'steve'];
+  const state = { patientUid: 'steve', deviceId: 'phone', schedulerMode: 'single',
+    lastSeenAt: serverTimestamp(), observedAt: now, pendingCount: 1 };
+  await assertFails(setDoc(doc(owner, ...path), state));
+  await assertFails(setDoc(doc(outsider, ...path), state));
+  await assertFails(setDoc(doc(patient, ...path), { ...state, lastSeenAt: now }));
+  await assertSucceeds(setDoc(doc(patient, ...path), state));
+  await assertSucceeds(getDoc(doc(owner, ...path)));
+  await assertFails(updateDoc(doc(patient, ...path), { lastSeenAt: serverTimestamp(), lastPingRequestedAt: now }));
+  await environment.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), ...path), { lastPingRequestedAt: now });
+  });
+  await assertSucceeds(updateDoc(doc(patient, ...path), { lastSeenAt: serverTimestamp(), pendingCount: 1 }));
+  await assertFails(updateDoc(doc(patient, ...path), { lastSeenAt: serverTimestamp(), lastPingRequestedAt: serverTimestamp() }));
+  const token = doc(patient, 'patients', 'steve', 'pushDevices', 'phone');
+  await assertSucceeds(setDoc(token, { token: 'unit-test-token-not-a-real-provider-token', updatedAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(owner, 'patients', 'steve', 'pushDevices', 'phone')));
+});
+
+test('only linked patient acknowledges a real ping; clients cannot forge provider acceptance', async () => {
+  const patient = environment.authenticatedContext('steve').firestore();
+  const owner = environment.authenticatedContext('lori').firestore();
+  const path = ['administrators', 'lori', 'phonePings', 'test-ping'];
+  const request = { patientUid: 'steve', deviceId: 'phone', requestedAt: serverTimestamp(), reason: 'manual' };
+  await assertFails(setDoc(doc(owner, ...path), { ...request, patientUid: 'other' }));
+  await assertSucceeds(setDoc(doc(owner, ...path), request));
+  await assertFails(updateDoc(doc(owner, ...path), { completedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(patient, ...path), { dispatchState: 'provider_accepted' }));
+  await assertSucceeds(updateDoc(doc(patient, ...path), { receivedAt: serverTimestamp(),
+    receivedOnDeviceAt: now, receiptSource: 'firestore_foreground' }));
+  await assertSucceeds(updateDoc(doc(patient, ...path), { completedAt: serverTimestamp(), outcome: 'verified' }));
+  await assertFails(updateDoc(doc(patient, ...path), { receivedAt: now }));
+});
+
 test('native alarm evidence is linked-patient-only, append-only, and server received', async () => {
   const patient = environment.authenticatedContext('steve').firestore();
   const owner = environment.authenticatedContext('lori').firestore();

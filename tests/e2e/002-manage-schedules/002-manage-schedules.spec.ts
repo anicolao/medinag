@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import { TestStepHelper } from '../helpers/test-step-helper';
 
 test('US-002: an administrator publishes one medication plan', async ({ page }, testInfo) => {
+  // Six screenshot-bearing steps, each retaining the strict 2s condition and
+  // screenshot limit. The enclosing journey budget is not a condition wait.
+  test.setTimeout(20_000);
   const tester = new TestStepHelper(page, testInfo);
   tester.setMetadata(
     'Publish one medication plan',

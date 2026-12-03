@@ -25,51 +25,17 @@
       </header>
 
       <main class="welcome-layout">
-        <section class="welcome-card" data-testid="welcome-card">
+        <section class="welcome-card" aria-label="Opening dashboard">
           <div class="welcome-copy">
             <p class="eyebrow">Admin dashboard</p>
-            <h1>Welcome, Lori.</h1>
+            <h1>Opening your dashboard…</h1>
             <p class="lead">
-              Medication adherence, without ambiguity.
+              Your workspace will appear after sign-in is checked.
             </p>
-            <p class="supporting-copy">
-              Your dashboard foundation is ready. Soon, this is where you’ll
-              manage Steve’s schedules, follow dose confirmations, and oversee
-              safety escalations.
+            <p class="supporting-copy" role="status" aria-live="polite" data-testid="initialization-progress">
+              Loading MediNag…
             </p>
-            <div class="foundation-status" aria-label="Dashboard foundation status">
-              <span class="status-dot" aria-hidden="true"></span>
-              <span>Dashboard foundation online</span>
-            </div>
-            <a class="welcome-action" href="#/schedules">Manage schedules</a>
           </div>
-
-          <aside class="preview-panel" aria-label="Upcoming dashboard capabilities">
-            <p class="panel-kicker">Built for a clear daily picture</p>
-            <ul class="capability-list">
-              <li>
-                <span class="capability-icon schedule-icon" aria-hidden="true"></span>
-                <span>
-                  <strong>Medication schedules</strong>
-                  <small>One source of truth for every dose</small>
-                </span>
-              </li>
-              <li>
-                <span class="capability-icon pulse-icon" aria-hidden="true"></span>
-                <span>
-                  <strong>Live compliance</strong>
-                  <small>See confirmations as they happen</small>
-                </span>
-              </li>
-              <li>
-                <span class="capability-icon shield-icon" aria-hidden="true"></span>
-                <span>
-                  <strong>Safety escalation</strong>
-                  <small>Know when a dose needs attention</small>
-                </span>
-              </li>
-            </ul>
-          </aside>
         </section>
       </main>
 

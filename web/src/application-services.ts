@@ -28,6 +28,7 @@ import {
   type Firestore
 } from 'firebase/firestore';
 import type { AdministratorAccount } from './account-types';
+import { FirestorePhoneStatusRepository, type PhoneStatusRepository } from './phone-status-repository';
 import {
   FirestoreAdministratorRepository,
   type AdministratorRepository
@@ -51,6 +52,7 @@ export interface ApplicationServices {
   schedules?: ScheduleRepository;
   today?: TodayRepository;
   health?: SystemHealthRepository;
+  phoneStatus?: PhoneStatusRepository;
 }
 
 const ACCOUNT_NOTICE_KEY = 'medinag:account-notice';
@@ -270,7 +272,10 @@ async function emulatorGoogleUser(auth: Auth): Promise<User | null> {
   )).user;
 }
 
-export async function createApplicationServices(): Promise<ApplicationServices> {
+export async function createApplicationServices(
+  onProgress: (stage: 'authenticating' | 'opening-workspace') => void = () => {}
+): Promise<ApplicationServices> {
+  onProgress('authenticating');
   const firebase = createFirebase();
   if (!firebase) {
     return { account: unavailableAccount() };
@@ -279,6 +284,7 @@ export async function createApplicationServices(): Promise<ApplicationServices> 
   await firebase.auth.authStateReady();
   let user = firebase.auth.currentUser;
   user ??= await emulatorGoogleUser(firebase.auth);
+  onProgress('opening-workspace');
   if (!user) {
     return { account: signedOutAccount(firebase.auth, firebase.database) };
   }
@@ -295,6 +301,7 @@ export async function createApplicationServices(): Promise<ApplicationServices> 
       ['administrators', user.uid, 'doses']
     ),
     today: new FirestoreTodayRepository(firebase.database, user.uid),
-    health: new FirestoreSystemHealthRepository(firebase.database, user.uid)
+    health: new FirestoreSystemHealthRepository(firebase.database, user.uid),
+    phoneStatus: new FirestorePhoneStatusRepository(firebase.database, user.uid)
   };
 }

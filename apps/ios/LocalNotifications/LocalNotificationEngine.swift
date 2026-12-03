@@ -28,7 +28,7 @@ actor PatientAlarmEngine {
       state = PatientAlarmState()
       state.lastFailure = "Local notification data could not be restored: \(error.localizedDescription)"
     }
-    if state.bindings.contains(where: { $0.configurationVersion != 100 }) {
+    if state.bindings.contains(where: { $0.configurationVersion != 101 }) {
       state.verifiedAlarmIDs = []; state.verifiedThrough = nil; state.verificationObservedAt = nil
       state.lastFailure = "Local notification setup must replace the previous AlarmKit inventory."
     }
@@ -57,6 +57,7 @@ actor PatientAlarmEngine {
           state.events.append(tap.updatedEvent)
         }
         try trace("schedule_received", detail: "\(incoming.count) real Firestore occurrences; local notifications")
+        NotificationCenter.default.post(name: .patientAlarmChanged, object: nil)
         try await reconcile()
       case .reconcile: try await reconcile()
       case .respond(let eventID, let response): try await respond(eventID, response: response)
@@ -83,6 +84,7 @@ actor PatientAlarmEngine {
       case .observed(let id, let eventID, let date):
         try trace("notification_observed", eventID: eventID,
           detail: "\(id) systemDate=\(date.ISO8601Format()); not audible-delivery proof")
+        try await reconcile() // a real foreground callback is an execution opportunity
       case .acknowledgedResponse(let id):
         state.responses.removeAll { $0.id == id }
         try trace("response_server_acknowledged", detail: id)
@@ -116,8 +118,15 @@ actor PatientAlarmEngine {
       guard try AlarmManager.shared.alarms.isEmpty else { throw Failure("Legacy AlarmKit alarms remain.") }
     }
     let settings = await center.notificationSettings()
+    if settings.authorizationStatus != .authorized || settings.alertSetting != .enabled
+      || settings.soundSetting != .enabled {
+      center.removeAllPendingNotificationRequests()
+      center.removeAllDeliveredNotifications()
+    }
     if settings.authorizationStatus == .notDetermined {
-      state.lastFailure = "Notification permission has not been granted."
+      // The permission gate handles initial setup. No OS registration has yet
+      // been attempted, so this must not masquerade as a failed registration.
+      state.lastFailure = nil
       state.verifiedAlarmIDs = []; state.verifiedThrough = nil
       if !state.bindings.isEmpty { state.verificationObservedAt = Date() }
       try PatientAlarmDisk.save(state)
@@ -140,7 +149,8 @@ actor PatientAlarmEngine {
     // this is not replaying a past alarm or retaining obsolete dose history.
     let latest = state.latestDue(at: now)
     let inFlight = state.bindings.filter { binding in
-      binding.configurationVersion == 100 && binding.eventID == latest?.id && binding.deadline <= now
+      binding.configurationVersion == 101 && binding.eventID == latest?.id && binding.deadline <= now
+        && now.timeIntervalSince(binding.deadline) < 5
         && latest.map { binding.deadline >= AlertTiming.reminder(for: $0,
           snoozeInterval: Double(context.plan.snoozeIntervalMinutes * 60)) } == true
         && oldInventory.contains { $0.identifier == binding.id.uuidString && $0.content.interruptionLevel == level }
@@ -150,13 +160,17 @@ actor PatientAlarmEngine {
       budget: LocalNotificationPlan.capacity - (inFlight == nil ? 0 : 1))
     var bindings: [PatientAlarmState.Binding] = inFlight.map { [$0] } ?? []
     for slot in plan.slots {
-      let existing = state.bindings.first { $0.configurationVersion == 100 && $0.eventID == slot.eventID
+      let existing = state.bindings.first { $0.configurationVersion == 101 && $0.eventID == slot.eventID
         && $0.deadline == slot.deadline }
       bindings.append(existing ?? .init(id: UUID(), eventID: slot.eventID, deadline: slot.deadline,
-        followup: true, snoozeSeconds: 0, configurationVersion: 100))
+        followup: true, snoozeSeconds: 0, configurationVersion: 101))
     }
     let desired = Set(bindings.map { $0.id.uuidString })
     center.removePendingNotificationRequests(withIdentifiers: oldInventory.map(\.identifier).filter { !desired.contains($0) })
+    let pruned = await center.pendingNotificationRequests()
+    guard pruned.allSatisfy({ desired.contains($0.identifier) }), pruned.count <= 1 else {
+      throw Failure("Old requests remain; refusing to add a second notification.")
+    }
     let latestID = state.latestDue(at: now)?.id
     let delivered = await center.deliveredNotifications()
     center.removeDeliveredNotifications(withIdentifiers: delivered.filter {
@@ -200,6 +214,14 @@ actor PatientAlarmEngine {
       try trace("registration_add_accepted", eventID: binding.eventID, detail: binding.id.uuidString)
     }
     let actual = await center.pendingNotificationRequests()
+    if actual.isEmpty, bindings.contains(where: { $0.deadline <= Date() }) {
+      // Consumption at its deadline can race readback; absence is not an SDK
+      // failure or proof of presentation. Prepare the next single request.
+      state.bindings = []
+      try trace("request_consumed_during_readback", detail: "No pending request at/after deadline; delivery unknown")
+      try await reconcile()
+      return
+    }
     guard Set(actual.map(\.identifier)) == desired, actual.count <= LocalNotificationPlan.capacity else {
       throw Failure("Local notification pending inventory differs from the requested plan.")
     }
@@ -219,7 +241,7 @@ actor PatientAlarmEngine {
     state.verificationObservedAt = Date()
     state.lastFailure = nil
     try trace("inventory_verified", detail: "\(actual.count) actual local notifications; mode=\(LocalNotificationActions.mode); coverageComplete=\(plan.complete); registration is not delivery")
-    if !plan.complete { throw Failure("Server settings exceed capacity for two complete 30-minute dose windows; administrator must adjust intervals.") }
+    if !plan.complete && inFlight == nil { throw Failure("Unable to reserve the single next notification.") }
   }
   private func respond(_ eventID: String, response: DoseResponse) async throws {
     guard let context = state.context, let index = state.events.firstIndex(where: { $0.id == eventID }) else { return }

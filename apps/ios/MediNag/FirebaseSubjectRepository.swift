@@ -126,6 +126,7 @@ final class FirebasePatientDirectory: @unchecked Sendable {
         return nil
       }
     }
+    try await FirebaseBootstrap.prepareFollowedSchedule()
   }
 
   func leave(_ plan: PublishedPlan, userID: String) async throws {
@@ -168,14 +169,14 @@ final class FirebasePatientDirectory: @unchecked Sendable {
     ])
   }
 
-  func backgroundRefreshContext(userID: String) async throws -> BackgroundRefreshContext? {
-    let patient = try await database.document("patients/\(userID)").getDocument()
+  func backgroundRefreshContext(userID: String, source: FirestoreSource = .default) async throws -> BackgroundRefreshContext? {
+    let patient = try await database.document("patients/\(userID)").getDocument(source: source)
     guard
       let administratorID = patient.data()?["followingAdministratorUid"] as? String
     else { return nil }
     let administrator = try await database.document(
       "administrators/\(administratorID)"
-    ).getDocument()
+    ).getDocument(source: source)
     guard
       let data = administrator.data(),
       data["published"] as? Bool == true,

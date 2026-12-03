@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { TestStepHelper } from '../helpers/test-step-helper';
+import { expectDashboardReady, openDashboard } from '../helpers/open-dashboard';
 
 test('US-003: anyone can become an administrator with Google', async ({ page }, testInfo) => {
   const tester = new TestStepHelper(page, testInfo);
@@ -8,7 +9,7 @@ test('US-003: anyone can become an administrator with Google', async ({ page }, 
     'As a family member, I want to sign in with Google so that I can publish one medication plan.'
   );
 
-  await page.goto('/');
+  await openDashboard(page, '/', testInfo);
   await tester.step('administrator-sign-in', {
     description: 'A signed-out visitor sees the administrator entry point',
     verifications: [
@@ -35,8 +36,11 @@ test('US-003: anyone can become an administrator with Google', async ({ page }, 
   await expect(popup.locator('#add-user')).toBeVisible();
   await popup.locator('#email-input').fill('new-administrator@medinag.invalid');
   await popup.locator('#display-name-input').fill('New Administrator');
+  const signedInDocument = page.waitForEvent('domcontentloaded', { timeout: 2000 });
   await popup.getByRole('button', { name: 'Sign in with Google.com' }).click();
   await popup.waitForEvent('close');
+  await signedInDocument;
+  await expectDashboardReady(page, testInfo);
 
   await tester.step('administrator-created', {
     description: 'Google Sign-In creates a new administrator plan',

@@ -18,8 +18,10 @@ final class PatientConnectedUITests: XCTestCase {
     XCTAssertTrue(app.buttons["google-sign-in"].waitForExistence(timeout: 2))
     app.buttons["google-sign-in"].tap()
     let follow = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "follow-plan-")).firstMatch
+    try capturePreparationIfVisible(app, next: follow, name: "Sign-in schedule discovery")
     XCTAssertTrue(follow.waitForExistence(timeout: 2))
     follow.tap()
+    try capturePreparationIfVisible(app, next: app.buttons["enable-alarms"], name: "Server schedule preparation")
     XCTAssertTrue(app.buttons["enable-alarms"].waitForExistence(timeout: 2))
     app.buttons["enable-alarms"].tap()
     let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
@@ -33,5 +35,34 @@ final class PatientConnectedUITests: XCTestCase {
     app.terminate()
     app.launch()
     XCTAssertTrue(app.otherElements["next-dose-screen"].waitForExistence(timeout: 2))
+  }
+
+  @MainActor
+  private func capturePreparationIfVisible(_ app: XCUIApplication, next: XCUIElement, name: String) throws {
+    // A real operation may expose progress before its result (E2E_GUIDE §6).
+    // Verify that immediate feedback, capture it if still visible, then let
+    // the caller give the NEXT state its own unchanged two-second deadline.
+    // Never retry a timed-out result assertion or insert a settling delay.
+    // SwiftUI exposes this composite ProgressView through different accessible
+    // wrapper types across runtimes. Match its real label, not a UIKit type.
+    let progress = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Preparing your schedule")).firstMatch
+    let feedback = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+      progress.exists || next.exists
+    }, object: nil)
+    let result = XCTWaiter.wait(for: [feedback], timeout: 2)
+    if result != .completed {
+      let hierarchy = XCTAttachment(string: app.debugDescription)
+      hierarchy.name = "Preparation failure hierarchy"
+      hierarchy.lifetime = .keepAlways
+      add(hierarchy)
+    }
+    XCTAssertEqual(result, .completed)
+    if progress.exists {
+      let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      attachment.name = name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
   }
 }
