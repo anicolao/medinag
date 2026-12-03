@@ -46,10 +46,10 @@ export function mountPhoneStatusPage(root: HTMLElement, repository: PhoneStatusR
           ${data.pendingCount !== 1 || !data.nextAlertAt ? '<p role="alert">No single future alert was verified in this observation. Check the schedule and phone.</p>' : ''}
           <button class="primary-button" data-action="ping-phone" ${requesting ? 'disabled' : ''}>${requesting ? 'Requesting…' : 'Check phone now'}</button>`
           : `<p>${profile?.patientUid ? 'No status from this phone yet. Install the updated app, sign in, and open it once.' : 'No patient is linked to this schedule yet.'}</p>`}
-          <p>All times above are the last observation, not a live guarantee. Exactly one notification is registered. An ignored notification does not wake the app to schedule another.</p>
+          <p>All times above are the last observation, not a live guarantee. The app allows at most one pending notification. An ignored notification does not wake the app to schedule another.</p>
         </section>
         <section class="settings-card"><h2>Recent phone checks</h2>
-          <p>Automatic checks run at most twice per hour. The two-minute acknowledgment deadline is our monitoring target, not an Apple delivery guarantee. “Provider accepted” does not mean the phone woke. Foreground Firestore receipts do not prove background delivery.</p>
+          <p>Background dispatch attempts are limited to twice per hour, including manual checks. A running app can answer through Firestore. The two-minute acknowledgment deadline is our monitoring target, not an Apple delivery guarantee. “Provider accepted” does not mean the phone woke. Foreground Firestore receipts do not prove background delivery.</p>
           <ol class="phone-ping-list">${snapshot.pings.filter(p => p.data.patientUid === profile?.patientUid).map(({ data: ping }) => `<li>
             <strong>${instant(ping.requestedAt, data?.timeZone)}</strong>
             <p>Dispatch: ${text(ping.dispatchState || 'pending')}${ping.dispatchError ? ` — ${text(ping.dispatchError)}` : ''}</p>
