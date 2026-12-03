@@ -35,7 +35,10 @@ if (!['administrator', 'signed-out'].includes(authMode)) {
 const runId = randomUUID();
 const messagingSenderId = String(randomInt(100_000_000_000, 999_999_999_999));
 const firebaseConfig = {
-  apiKey: `AIzaSy${randomBytes(25).toString('base64url')}`,
+  // Installations (linked by Messaging) validates the SDK key's 39-character
+  // format even with emulated Auth/Firestore. This is run-specific emulator
+  // configuration, not a cloud credential or a mocked provider response.
+  apiKey: `AIza${randomBytes(27).toString('base64url').slice(0, 35)}`,
   authDomain: `${projectId}.firebaseapp.com`,
   projectId,
   storageBucket: `${projectId}.appspot.com`,

@@ -34,6 +34,7 @@ final class PhoneStatus: NSObject, MessagingDelegate {
   func register(_ application: UIApplication) {
     #if !E2E
     Messaging.messaging().delegate = self
+    Messaging.messaging().isAutoInitEnabled = true
     application.registerForRemoteNotifications()
     #endif
   }
