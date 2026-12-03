@@ -106,13 +106,17 @@ final class PhoneStatus: NSObject {
       guard Auth.auth().currentUser?.uid == context.patientID,
         (await PatientAlarmEngine.shared.snapshot()).context?.patientID == context.patientID else { return false }
       let result = await PatientAlarmEngine.shared.run(.importEvents(updated, events))
+      // Initial permission setup can finish without an SDK error but still
+      // have zero registrations. Never label that a verified future alert.
+      let verified = result.lastFailure == nil && result.verifiedAlarmIDs.count == 1
+        && (result.verifiedThrough ?? .distantPast) > Date()
       if let index = receipts.firstIndex(where: { $0.id == id }) {
-        receipts[index].outcome = result.lastFailure == nil ? "verified" : "failed"
+        receipts[index].outcome = verified ? "verified" : "failed"
         try save()
       }
       try await upload(result, source: source)
       await PatientSession.shared.reload()
-      return result.lastFailure == nil
+      return verified
     } catch { PatientSession.shared.scheduleFlush(); return false }
   }
 
