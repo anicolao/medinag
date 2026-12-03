@@ -21,6 +21,11 @@ notification_patient="${MEDINAG_NOTIFICATION_PATIENT:-0}"
 critical_notifications="${MEDINAG_CRITICAL_NOTIFICATIONS:-0}"
 phone_only=0
 release_scheme="MediNag"
+release_operation="${1:-release}"
+case "$release_operation" in
+  release|--preflight|--archive-only|--publish-archive) ;;
+  *) printf 'Use --preflight, --archive-only, --publish-archive, or no argument.\n' >&2; exit 1 ;;
+esac
 if [[ "$alarm_reliability" == "1" && "$alarm_baseline" == "0" && "$alarm_patient" == "0" && "$alarm_prototype" == "0" ]]; then
   release_scheme="MediNagAlarmReliability"
   phone_only=1
@@ -153,8 +158,8 @@ url_encode() {
 }
 
 encoded_bundle_identifier="$(url_encode "$bundle_identifier")"
-bundle_response="$(asc_request GET "/v1/bundleIds?filter%5Bidentifier%5D=$encoded_bundle_identifier&limit=1")"
-[[ "$(jq '.data | length' <<< "$bundle_response")" == "1" ]] \
+bundle_response="$(asc_request GET "/v1/bundleIds?filter%5Bidentifier%5D=$encoded_bundle_identifier&limit=200")"
+[[ "$(jq --arg id "$bundle_identifier" '[.data[] | select(.attributes.identifier == $id)] | length' <<< "$bundle_response")" == "1" ]] \
   || fail "Register $bundle_identifier in Apple Developer before releasing"
 
 app_response="$(asc_request GET "/v1/apps?filter%5BbundleId%5D=$encoded_bundle_identifier&limit=1")"
@@ -186,6 +191,9 @@ if [[ -z "$group_id" ]]; then
 fi
 
 builds_response="$(asc_request GET "/v1/builds?filter%5Bapp%5D=$app_id&limit=200")"
+if [[ "$release_operation" == '--publish-archive' && -z "${MEDINAG_BUILD_NUMBER:-}" ]]; then
+  fail 'Publishing a held archive requires its explicit MEDINAG_BUILD_NUMBER.'
+fi
 build_number="${MEDINAG_BUILD_NUMBER:-$(jq '([.data[].attributes.version | tonumber? // 0] | max // 0) + 1' <<< "$builds_response")}"
 [[ "$build_number" =~ ^[1-9][0-9]*$ ]] || fail "Could not determine a valid build number"
 
@@ -193,7 +201,15 @@ release_root="$repository_root/apps/ios/DerivedData/TestFlight/$build_number"
 archive_path="$release_root/MediNag.xcarchive"
 derived_data_path="$release_root/DerivedData"
 result_bundle_path="$release_root/Archive.xcresult"
+source_manifest="$release_root/archive-source.json"
+if [[ "$release_operation" == '--publish-archive' ]]; then
+  [[ -d "$archive_path" && -f "$source_manifest" ]] || fail 'No verified held archive/source manifest exists.'
+  [[ "$(jq -r '.iosTree' "$source_manifest")" == "$(git -C "$repository_root" rev-parse HEAD:apps/ios)" ]] \
+    || fail 'iOS source changed since this archive was built; build a new candidate.'
+  [[ "$(jq -r '.scheme' "$source_manifest")" == "$release_scheme" ]] || fail 'The held archive uses a different app target.'
+else
 [[ ! -e "$archive_path" ]] || fail "Archive already exists for build $build_number: $archive_path"
+git -C "$repository_root" diff --quiet HEAD -- apps/ios || fail 'Commit tracked iOS changes before archiving.'
 mkdir -p "$release_root"
 
 cd "$repository_root"
@@ -215,6 +231,9 @@ xcodebuild archive \
   CODE_SIGN_STYLE=Automatic \
   CURRENT_PROJECT_VERSION="$build_number" \
   MARKETING_VERSION="$marketing_version"
+jq -nc --arg commit "$(git rev-parse HEAD)" --arg tree "$(git rev-parse HEAD:apps/ios)" \
+  --arg scheme "$release_scheme" '{commit:$commit,iosTree:$tree,scheme:$scheme}' > "$source_manifest"
+fi
 
 application_path="$archive_path/Products/Applications/MediNag.app"
 info_plist="$application_path/Info.plist"
@@ -283,6 +302,11 @@ watch_info="$watch_application/Info.plist"
 codesign --verify --deep --strict "$watch_application"
 fi
 
+if [[ "$release_operation" == '--archive-only' ]]; then
+  echo "Verified and held MediNag $marketing_version ($build_number), target $release_scheme. Nothing uploaded."
+  echo "After checks pass, publish using the same target flags, MEDINAG_BUILD_NUMBER=$build_number and --publish-archive."
+  exit 0
+fi
 echo "Uploading MediNag $marketing_version ($build_number) to App Store Connect..."
 xcodebuild -exportArchive \
   -archivePath "$archive_path" \
