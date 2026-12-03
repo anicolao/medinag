@@ -28,6 +28,7 @@ import {
   type Firestore
 } from 'firebase/firestore';
 import type { AdministratorAccount } from './account-types';
+import { FirestorePhoneStatusRepository, type PhoneStatusRepository } from './phone-status-repository';
 import {
   FirestoreAdministratorRepository,
   type AdministratorRepository
@@ -51,6 +52,7 @@ export interface ApplicationServices {
   schedules?: ScheduleRepository;
   today?: TodayRepository;
   health?: SystemHealthRepository;
+  phoneStatus?: PhoneStatusRepository;
 }
 
 const ACCOUNT_NOTICE_KEY = 'medinag:account-notice';
@@ -295,6 +297,7 @@ export async function createApplicationServices(): Promise<ApplicationServices> 
       ['administrators', user.uid, 'doses']
     ),
     today: new FirestoreTodayRepository(firebase.database, user.uid),
-    health: new FirestoreSystemHealthRepository(firebase.database, user.uid)
+    health: new FirestoreSystemHealthRepository(firebase.database, user.uid),
+    phoneStatus: new FirestorePhoneStatusRepository(firebase.database, user.uid)
   };
 }

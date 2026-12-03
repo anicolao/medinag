@@ -32,7 +32,7 @@ test('the early completion and actual alarm evidence return to the administrator
   const coverage = (await getDocs(collection(db, 'administrators', state.administratorId, 'deviceCoverage')))
     .docs.map(doc => doc.data());
   expect(coverage).toHaveLength(1);
-  expect(coverage[0].actualPendingCount).toBe(notifications ? 48 : reliability ? 1 : 62);
+  expect(coverage[0].actualPendingCount).toBe(notifications || reliability ? 1 : 62);
   expect(coverage[0].reconciliationStatus).toBe('ready');
   expect((await getDocs(collection(db, 'administrators', state.administratorId, 'systemIncidents'))).size).toBe(0);
   const eventDocs = (await getDocs(collection(db, 'administrators', state.administratorId, 'medicationEvents'))).docs;
@@ -47,8 +47,18 @@ test('the early completion and actual alarm evidence return to the administrator
     && event.eventId === completedDocs[0].id).map(event => Date.parse(event.detail.split('deadline=')[1]));
   const origin = completed[0].scheduledTime.toMillis();
   expect([...new Set(deadlines)].sort((a, b) => a - b))
-    .toEqual(reliability ? [origin] : Array.from({ length: notifications ? 16 : 31 }, (_, index) => origin + index * (notifications ? 120_000 : 60_000)));
+    .toEqual(reliability || notifications ? [origin] : Array.from({ length: 31 }, (_, index) => origin + index * 60_000));
   if (notifications) {
+    await page.goto('/#/phone', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
+    await page.getByRole('button', { name: 'Check phone now' }).click();
+    // The native app remains foreground after the real early completion story.
+    // This exercises actual Firestore -> native -> OS readback -> Firestore,
+    // NOT an injected remote notification or proof of APNs background delivery.
+    await expect(page.locator('.phone-ping-list')).toContainText('firestore_foreground');
+    await expect(page.locator('.phone-ping-list')).toContainText('verified');
+    await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
+    await info.attach('phone-status-real-foreground-check', { body: await page.screenshot(), contentType: 'image/png' });
     const checks = evidence.filter(event => event.kind === 'inventory_verified');
     expect(checks.length).toBeGreaterThan(0);
     expect(checks.every(event => event.detail.includes('mode=ordinary-pending-entitlement')

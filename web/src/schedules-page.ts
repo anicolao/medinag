@@ -186,6 +186,9 @@ export function mountSchedulesPage(
 
   const render = (): void => {
     if (!profile || !schedulesReceived) return;
+    // Firestore server acknowledgments can arrive while the next form is being
+    // edited. Keep that live form instead of replacing it with a closed dialog.
+    if (root.querySelector<HTMLDialogElement>('.schedule-dialog')?.open) return;
     root.innerHTML = pageTemplate(schedules, profile, notice, account);
     bindSignOut(root, account);
     const dialog = root.querySelector<HTMLDialogElement>('.schedule-dialog');
@@ -193,6 +196,7 @@ export function mountSchedulesPage(
     if (!dialog || !form) {
       throw new Error('Schedule form failed to render.');
     }
+    dialog.addEventListener('close', render, { once: true });
 
     const closeDialog = (): void => {
       if (dialog.open) {

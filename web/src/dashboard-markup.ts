@@ -15,7 +15,7 @@ export const escapeHtml = (value: string): string =>
 
 export function dashboardSidebar(
   account: AdministratorAccount,
-  active: 'today' | 'schedule' | 'settings'
+  active: 'today' | 'schedule' | 'settings' | 'phone'
 ): string {
   const displayName = escapeHtml(account.displayName || 'Administrator');
   const initial = escapeHtml(displayName.slice(0, 1).toUpperCase() || 'A');
@@ -43,6 +43,9 @@ export function dashboardSidebar(
         <a href="#/settings"${active === 'settings' ? ' class="active" aria-current="page"' : ''}>
           <span class="nav-icon rules-nav-icon" aria-hidden="true"></span>
           Settings
+        </a>
+        <a href="#/phone"${active === 'phone' ? ' class="active" aria-current="page"' : ''}>
+          <span class="nav-icon overview-nav-icon" aria-hidden="true"></span>Phone status
         </a>
       </nav>
 

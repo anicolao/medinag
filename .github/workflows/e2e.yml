@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, agent/local-critical-notifications]
 
 permissions:
   contents: read
@@ -38,6 +38,8 @@ jobs:
 
       - name: Validate Firebase configuration
         run: npm run firebase:validate
+      - name: Verify phone-ping transactions against real Firestore emulator
+        run: npx firebase emulators:exec --project demo-medinag --only firestore "npm run test:phone-backend"
 
       - name: Install Chromium
         run: npx playwright install chromium

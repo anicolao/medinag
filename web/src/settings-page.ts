@@ -1,7 +1,6 @@
 import type { AdministratorAccount } from './account-types';
 import type { AdministratorRepository } from './administrator-repository';
 import type { AdministratorProfile } from './administrator-types';
-import { assessReminderCoverage } from './reminder-coverage';
 import {
   bindSignOut,
   dashboardSidebar,
@@ -14,10 +13,7 @@ const selectOptions = (values: number[], selected: number, suffix: string): stri
   `).join('');
 
 function coverageMarkup(repeat: number, snooze: number): string {
-  const assessment = assessReminderCoverage(repeat, snooze);
-  return assessment.warnings.length
-    ? `<p role="alert" data-testid="coverage-warning">${assessment.warnings.map(escapeHtml).join(' ')}</p>`
-    : `<p data-testid="coverage-summary">Two full 30-minute dose windows use ${assessment.requiredSlots} of 60 notification slots. The current and next dose are reserved first; further dose windows are added while space allows. This confirms capacity, not a guarantee of OS presentation or a background wake.</p>`;
+  return `<p data-testid="coverage-summary">Updated phones register exactly one pending notification: the next initial alert or anchored snooze (${snooze} minutes). The ${repeat}-minute repeat setting remains saved for older clients; this single-notification build does not preload or promise ignored-alert repeats. Ignoring a notification does not wake the app. Server pings request execution but cannot guarantee it. See <a href="#/phone">Phone status</a> for the last verified registration and acknowledgment.</p>`;
 }
 
 function template(profile: AdministratorProfile, account: AdministratorAccount, notice: string): string {

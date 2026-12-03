@@ -35,6 +35,7 @@
     "ios:e2e:failure": "MEDINAG_E2E_STORY=notification-failure apps/ios/scripts/run-connected-e2e.sh",
     "ios:e2e:watch": "MEDINAG_E2E_STORY=watch apps/ios/scripts/run-connected-e2e.sh",
     "test:rules": "node --test tests/firestore-rules.test.mjs",
+    "test:phone-backend": "npm run functions:build && node --test tests/phone-ping-backend.test.mjs",
     "test:coverage": "node --experimental-strip-types --test tests/reminder-coverage.test.ts",
     "test:e2e:audit": "node scripts/audit-e2e-truthfulness.mjs",
     "test:e2e": "npm run test:e2e:connected",

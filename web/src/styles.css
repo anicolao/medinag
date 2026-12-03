@@ -1638,3 +1638,9 @@ h1 {
     animation: none !important;
   }
 }
+/* Phone evidence uses the existing dashboard cards and typography. */
+.phone-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px; }
+.phone-status-grid dt { font-size: 14px; color: #53646a; margin-bottom: 8px; }
+.phone-status-grid dd { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.phone-ping-list { padding-left: 24px; }
+.phone-ping-list li { padding: 16px 0; border-bottom: 1px solid #e1e9e7; overflow-wrap: anywhere; }

@@ -3,7 +3,7 @@ name: Connected phone AlarmKit trial
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, agent/alarmkit-phone-poc, agent/alarmkit-connected-phone]
+    branches: [main, agent/alarmkit-phone-poc, agent/alarmkit-connected-phone, agent/local-critical-notifications]
     paths:
       - apps/ios/**
       - functions/**

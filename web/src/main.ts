@@ -5,6 +5,7 @@ import { mountSchedulesPage } from './schedules-page';
 import { mountSettingsPage } from './settings-page';
 import { mountSignInPage } from './sign-in-page';
 import { mountTodayPage } from './today-page';
+import { mountPhoneStatusPage } from './phone-status-page';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) {
@@ -47,6 +48,11 @@ const renderRoute = async (): Promise<void> => {
     throw new Error('Authenticated application services are incomplete.');
   }
 
+  if (window.location.hash === '#/phone' && application.phoneStatus) {
+    unmountPage = mountPhoneStatusPage(root, application.phoneStatus, application.administrator,
+      application.account, () => markReady(version));
+    return;
+  }
   if (window.location.hash === '#/settings') {
     unmountPage = mountSettingsPage(
       root,

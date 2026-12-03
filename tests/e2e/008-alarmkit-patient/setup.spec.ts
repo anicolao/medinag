@@ -21,8 +21,8 @@ test('publish the medication and server timing settings through the real dashboa
   await page.getByLabel('Dose time').fill(time);
   await page.getByRole('button', { name: 'Save dose' }).click();
   await expect(page.getByRole('status')).toHaveText('Dose added.');
-  // Exercise two full 31-alarm blocks (one-minute retries through +30m).
-  // These additional schedules also enter through the real visible web UI.
+  // Additional future doses prove that the single-alert target does not queue
+  // them all. Historical AlarmKit targets retain their separate policy tests.
   for (const hours of [1, 2]) {
     const later = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Toronto',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

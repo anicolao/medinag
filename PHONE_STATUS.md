@@ -1,0 +1,134 @@
+# One-notification phone status and server pings
+
+## Contract
+
+The updated local-notification phone targets keep **at most one pending local
+notification in iOS**. There may be zero when no future occurrence exists, while
+permission is unanswered/denied, after the request fires, or following an error.
+Zero is not described as protection. The app removes obsolete requests and reads
+back the OS inventory before adding a replacement, then verifies its identifier,
+deadline and urgency. Old 60-request installations migrate to this policy.
+
+The sole request is the earliest upcoming initial dose or an explicitly chosen,
+still-future anchored snooze. A missed old dose cannot consume it with catch-up
+repeats. Completing a dose prepares the next initial dose. Snooze remains anchored
+to the original dose time using the administrator's snooze setting. A new due dose
+retires the old one. The administrator's repeat setting is retained for older
+clients, but this build does **not** promise ignored-alert repeats.
+
+Presenting an ignored local notification does not run the app. Another execution
+opportunity is necessary to replace it. A silent push, background refresh request,
+or local notification registration is **not a guarantee** that execution, visual
+presentation, sound, or an on-time patient response will occur. Closely spaced
+doses can therefore be missed if the sole notification fires and the app does not
+run before the next dose. This explicit limitation follows from the approved
+one-pending-notification choice; it must not be hidden behind a green status.
+
+## Check flow
+
+1. The phone registers its real APNs token with Firebase Messaging. Its FCM token
+   is stored under `patients/{patient}/pushDevices/{device}`. Only that patient
+   and the backend can read it, not the administrator dashboard.
+2. The administrator's **Phone status** page creates a `phonePings` request. A
+   scheduled backend function also requests a check every half hour. The backend
+   transaction enforces a 30-minute per-phone dispatch cooldown, including manual
+   requests. This is deliberately conservative; it is not a guaranteed wake rate.
+3. The backend sends a background-only FCM/APNs message with priority 5,
+   `content-available`, a two-minute expiry, and one collapse identifier. No remote
+   medication alert is sent; medication presentation remains local.
+4. If iOS invokes the real remote-notification delegate, the phone persists the
+   receipt, reconciles the cached schedule before any network request, checks the
+   actual signed-in patient's current server subscription/settings/events, and
+   reconciles the sole local request again. The callback has a 25-second runtime
+   deadline and completes once; cancelled network continuations cannot import a
+   schedule after sign-out. Offline receipts remain in an atomic local outbox.
+5. An already-running app may receive the same request via its production
+   Firestore listener. This is explicitly recorded as `firestore_foreground`, not
+   an APNs wake. Emulator tests exercise this real path, never manufacture a push
+   callback, and never call it background-delivery proof.
+6. The phone writes actual OS pending inventory, next request time, upcoming dose,
+   authorization/sound/Critical Alerts settings, build and time zone to
+   `administrators/{administrator}/phoneStatus/{patient}`. Server last-seen time
+   and device observation time are separate. Ping receipt and reconciliation
+   completion have their own server timestamps and original device receipt time.
+
+## What Lori sees
+
+Open the dashboard and choose **Phone status** (`#/phone`). The page shows the
+last phone acknowledgment, next OS-registered alert, next scheduled dose, count
+(zero/one, or an explicit invariant failure), permissions and recent checks.
+**Check phone now** requests a check; it does not assert success. Provider
+acceptance, failure/rate limiting, actual receipt source, reconciliation result,
+and missed deadlines remain separate. More than 35 minutes without a report is
+labelled stale when the page renders; timestamps always describe a past
+observation. A reported alert time in the past is not next-dose protection.
+
+The check deadline is our two-minute operational monitoring target, plus up to
+one minute for the scheduled monitor to detect it, **not an Apple SLA**. A missed
+completion creates one administrator incident and uses the existing SMS pipeline.
+An unacknowledged request means the backend cannot verify the phone; it does not
+prove the phone never woke (it may have no network). A new valid phone report can
+resolve the active incident, but the historical deadline miss is retained.
+Repeated misses while the incident remains open do not each send another SMS.
+
+Updated phones are exempt from the old 48-hour queued-coverage check. A valid
+single future registration resolves that obsolete warning. Real local
+registration failures still use the existing durable incident/SMS path. Ordinary
+inactive/quiet state alone is not a failure; an explicitly requested check that
+misses its acknowledgment deadline is an operational monitoring failure.
+
+## Deployment and credential gates
+
+Push capability has been enabled through the App Store Connect API for team
+`ZHQLA4T47N`, main bundle `org.boardgamescafe.medinag` (not its Watch extension).
+The targets now declare `remote-notification` background mode and APNs signing
+entitlements. Distribution export must retain `aps-environment=production`.
+
+The Firebase Apple app must also have a valid APNs provider key/certificate.
+An App Store Connect upload key is **not** that credential. Apple documents APNs
+key creation in its Developer portal; Firebase documents uploading it in Project
+settings → Cloud Messaging → Apple app configuration. There is no APNs key
+creation/upload method in the documented App Store Connect/Firebase Management
+APIs used by this project. Do not pretend a capability toggle creates the key.
+Keep the downloaded private key outside Git. Until configured, report actual
+provider failures; do not claim background pings are deployed and verified.
+
+Critical Alerts approval is a separate gate. The ordinary TestFlight target can
+be suppressed by Focus/silent mode. The critical target must not be distributed
+as verified until Apple's entitlement and the patient's permission are present.
+
+## Validation and acceptance
+
+- Core unit checks: exactly one request with many future doses, original deadline,
+  no ignored-dose replay, reserved in-flight capacity, completed-dose retirement,
+  anchored snooze, expired snooze, and restart reconstruction.
+- Real Firestore rule tests: administrator cannot forge status or acknowledgment;
+  unrelated patient cannot read/write; token remains private; client cannot forge
+  provider acceptance or bypass backend cooldown; receipt timestamps are genuine
+  server timestamps.
+- Backend integration tests against Firestore emulator: actual transactions,
+  failed dispatch is not acknowledgment, duplicate trigger is idempotent,
+  deadline creates one incident, recovery resolves it without rewriting history,
+  and cooldown is enforced. These use labelled unit/integration fixtures, not
+  fictional notification-delivery E2E evidence.
+- Connected phone diagnostic: visible dashboard publishes real settings and
+  several medication times; native app signs in/follows, grants system permission,
+  completes early; OS inventory and Firestore report exactly one next request;
+  dashboard requests a check and receives a genuine foreground Firestore reply
+  after native OS readback. Screenshots are diagnostic review evidence, not
+  approved deterministic visual baselines or evidence of background APNs delivery.
+- Physical acceptance still required: install signed build, open/sign in once,
+  verify `#/phone`, background/lock the phone, request a check after the cooldown,
+  and require `receiptSource=apns` plus reconciliation completion. Check the
+  observed registration time against the expected patient-local dose. Then
+  separately observe the actual alert at that time. Repeat with no connectivity,
+  disabled Background App Refresh, force-quit, Focus, and delayed acknowledgment;
+  unknown/missed checks must never appear as delivery success.
+
+## Platform references
+
+- [Apple: background pushes are best effort and provide limited runtime](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app)
+- [Apple: local notification scheduling and handling](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/RemoteNotificationsPG/SchedulingandHandlingLocalNotifications.html)
+- [Firebase: Apple client setup and APNs provider key upload](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
+- [Apple: creating a service private key](https://developer.apple.com/help/account/keys/create-a-private-key/)
+- [Firebase Management API reference](https://firebase.google.com/docs/reference/firebase-management/rest)
