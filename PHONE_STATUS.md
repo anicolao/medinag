@@ -105,8 +105,9 @@ file to mode 0600. Keep `.env` untracked; quote dotenv values containing `#`.
 Password may be supplied as `FASTLANE_PASSWORD` in `.env` or entered privately
 in the terminal. 2FA is entered into the interactive terminal. The lane reuses its named
 key, stores the one-time download privately under `~/.config/medinag/apns`, and
-never revokes existing keys. Key creation requires working Apple ID/2FA access;
-the lane has not been verified against the live account until that sign-in occurs.
+never revokes existing keys. Key creation requires working Apple ID/2FA access.
+The live CLI flow completed successfully on 2026-12-03 using the account holder's
+password and fresh two-factor code; no existing credentials were revoked.
 
 No Firebase Console upload or Firebase Messaging SDK is needed: the sender uses
 the provider key stored in Secret Manager directly. Configure it via:
@@ -122,6 +123,13 @@ main app topic, and distinguishes development/device and production/TestFlight
 tokens. Its JWT cache lasts 45 minutes; redeploy the sender after key rotation.
 Until a real key is configured and a physical phone replies, provider failures
 must remain visible and background pings must not be called verified.
+
+Deployment verification on 2026-12-03: `MEDINAG_APNS_CREDENTIALS` version 1 is
+ENABLED, the ping sender is ACTIVE after redeployment, its runtime project is
+configured, and its service account has the secret-accessor binding. This verifies
+credential configuration, not an APNs send, app wake, sound, or dose delivery.
+Native CI remains failing; dashboard CI passes. No new TestFlight build has yet
+been uploaded, and physical background-ping acceptance is still outstanding.
 
 Critical Alerts approval is a separate gate. The ordinary TestFlight target can
 be suppressed by Focus/silent mode. The critical target must not be distributed
