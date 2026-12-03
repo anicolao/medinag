@@ -272,7 +272,10 @@ async function emulatorGoogleUser(auth: Auth): Promise<User | null> {
   )).user;
 }
 
-export async function createApplicationServices(): Promise<ApplicationServices> {
+export async function createApplicationServices(
+  onProgress: (stage: 'authenticating' | 'opening-workspace') => void = () => {}
+): Promise<ApplicationServices> {
+  onProgress('authenticating');
   const firebase = createFirebase();
   if (!firebase) {
     return { account: unavailableAccount() };
@@ -281,6 +284,7 @@ export async function createApplicationServices(): Promise<ApplicationServices> 
   await firebase.auth.authStateReady();
   let user = firebase.auth.currentUser;
   user ??= await emulatorGoogleUser(firebase.auth);
+  onProgress('opening-workspace');
   if (!user) {
     return { account: signedOutAccount(firebase.auth, firebase.database) };
   }

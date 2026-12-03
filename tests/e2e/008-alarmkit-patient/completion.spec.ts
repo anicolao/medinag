@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, getDocs, getFirestore, onSnapshot } from 'firebase/firestore';
+import { openDashboard } from '../helpers/open-dashboard';
 
 test('the early completion and actual alarm evidence return to the administrator', async ({ page }, info) => {
   const scheme = process.env.MEDINAG_PATIENT_SCHEME;
@@ -13,7 +14,7 @@ test('the early completion and actual alarm evidence return to the administrator
   const reliability = scheme !== 'MediNagAlarmPatient' && !notifications;
   const file = process.env.MEDINAG_E2E_STATE_FILE;
   if (!file) throw new Error('Connected environment required.');
-  await page.goto('/#/today', { waitUntil: 'domcontentloaded' });
+  await openDashboard(page, '/#/today', info);
   await expect(page.getByTestId('today-event-list')).toContainText('Completed');
   const state = JSON.parse(readFileSync(file, 'utf8'));
   const app = initializeApp(state.firebase, 'alarmkit-evidence-reader');
@@ -59,7 +60,7 @@ test('the early completion and actual alarm evidence return to the administrator
   expect([...new Set(deadlines)].sort((a, b) => a - b))
     .toEqual(reliability || notifications ? [origin] : Array.from({ length: 31 }, (_, index) => origin + index * 60_000));
   if (notifications) {
-    await page.goto('/#/phone', { waitUntil: 'domcontentloaded' });
+    await openDashboard(page, '/#/phone', info);
     await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
     await expect(page.getByTestId('phone-foreground-ready')).toHaveText('Ready in this observation');
     await info.attach('phone-status-one-actual-request', { body: await page.screenshot(), contentType: 'image/png' });
@@ -93,7 +94,7 @@ test('the early completion and actual alarm evidence return to the administrator
     expect(beforeRegistration.length).toBeGreaterThan(0);
     expect(beforeRegistration.every(event => /^[01] OS alarms before registration;/.test(event.detail))).toBeTruthy();
   }
-  await page.goto('/#/today', { waitUntil: 'domcontentloaded' });
+  await openDashboard(page, '/#/today', info);
   await expect(page.getByTestId('today-event-list')).toContainText('Completed');
   await info.attach('actual-returned-completion', { body: await page.screenshot(), contentType: 'image/png' });
 });

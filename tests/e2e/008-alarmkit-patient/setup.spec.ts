@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openDashboard } from '../helpers/open-dashboard';
 
 // Functional connected diagnostic with real current time. Attachments are
 // candidates for review, not approved deterministic zero-pixel baselines.
@@ -7,7 +8,7 @@ test('publish the medication and server timing settings through the real dashboa
   const name = process.env.MEDINAG_E2E_MEDICATION_NAME;
   const time = process.env.MEDINAG_E2E_SCHEDULED_TIME;
   if (!name || !time) throw new Error('Use the connected AlarmKit runner.');
-  await page.goto('/#/schedules', { waitUntil: 'domcontentloaded' });
+  await openDashboard(page, '/#/schedules', info);
   await expect(page.getByText('No doses in this plan yet')).toBeVisible();
   await page.getByRole('link', { name: 'Settings' }).click();
   await page.getByLabel('Snooze interval').selectOption('5');

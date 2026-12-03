@@ -34,3 +34,16 @@ Unchanged/obsolete screenshots and other stories' assets were not overwritten.
 Phone-status screenshots from the current-time native connected diagnostic are
 separate review evidence, not deterministic visual regression baselines and not
 proof of background APNs execution or audible notification delivery.
+
+## Dashboard initialization correction
+
+The old static HTML briefly claimed "Welcome, Lori" and "foundation online"
+before authentication had resolved. That misleading scaffold is replaced with
+an accessible, neutral loading state. Actual SDK milestones now distinguish
+module startup, authentication, administrator workspace preparation, and route
+snapshot readiness. The connected diagnostic verifies each real milestone with
+its own unchanged two-second condition and retains an initialization screenshot
+when that state is visible. No completed-page layout, styling, approved PNG, or
+pixel-comparison tolerance is changed. The US-001 scaffold preview is historical,
+not a description of the current production dashboard or an active connected
+story; its old screenshot is not evidence of authenticated application readiness.
