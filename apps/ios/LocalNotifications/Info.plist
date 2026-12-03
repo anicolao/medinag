@@ -11,8 +11,7 @@
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>org.boardgamescafe.medinag.alarmkit-refresh</string></array>
   <key>UIBackgroundModes</key><array><string>fetch</string><string>remote-notification</string></array>
-  <key>FirebaseAppDelegateProxyEnabled</key><false/>
-  <key>FirebaseMessagingAutoInitEnabled</key><false/>
+  <key>MEDINAGPushEnvironment</key><string>$(MEDINAG_PUSH_ENVIRONMENT)</string>
   <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
   <key>UILaunchScreen</key><dict/>
 </dict></plist>

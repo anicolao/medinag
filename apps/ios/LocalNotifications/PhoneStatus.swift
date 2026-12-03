@@ -1,6 +1,5 @@
 import FirebaseAuth
 import FirebaseFirestore
-import FirebaseMessaging
 import Foundation
 import UIKit
 import UserNotifications
@@ -8,13 +7,14 @@ import UserNotifications
 /// A real APNs wake and an already-running Firestore listener are deliberately
 /// separate evidence sources. Neither is proof of audible presentation.
 @MainActor
-final class PhoneStatus: NSObject, MessagingDelegate {
+final class PhoneStatus: NSObject {
   static let shared = PhoneStatus()
   private var token: String?
   private var pushError = ""
   private var listener: ListenerRegistration?
   private var listeningFor = ""
   private var handling = Set<String>()
+  private var listenerReady = false
   private struct Receipt: Codable, Sendable {
     let id: String, administratorID: String, patientID: String, deviceID: String, source: String
     let received: Date
@@ -33,19 +33,19 @@ final class PhoneStatus: NSObject, MessagingDelegate {
   }
   func register(_ application: UIApplication) {
     #if !E2E
-    Messaging.messaging().delegate = self
-    Messaging.messaging().isAutoInitEnabled = true
     application.registerForRemoteNotifications()
     #endif
   }
-  nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
-    Task { @MainActor in self.token = fcmToken; PatientSession.shared.scheduleFlush() }
+  func registered(_ data: Data) {
+    token = data.map { String(format: "%02x", $0) }.joined()
+    pushError = ""
+    PatientSession.shared.scheduleFlush()
   }
   func registrationFailed(_ error: Error) {
     pushError = error.localizedDescription
     PatientSession.shared.scheduleFlush()
   }
-  func stop() { listener?.remove(); listener = nil; listeningFor = "" }
+  func stop() { listener?.remove(); listener = nil; listeningFor = ""; listenerReady = false }
 
   func observe(_ state: PatientAlarmState) {
     guard let context = state.context else { stop(); return }
@@ -58,6 +58,10 @@ final class PhoneStatus: NSObject, MessagingDelegate {
         // This path is only a foreground fallback, not a simulated APNs wake.
         Task { @MainActor in
           guard UIApplication.shared.applicationState == .active else { return }
+          if snapshot != nil && !self.listenerReady {
+            self.listenerReady = true
+            PatientSession.shared.scheduleFlush()
+          }
           for doc in snapshot?.documents ?? [] {
             guard doc.data()["deviceId"] as? String == state.deviceID,
               doc.data()["completedAt"] == nil,
@@ -111,7 +115,9 @@ final class PhoneStatus: NSObject, MessagingDelegate {
     let db = Firestore.firestore()
     if let token {
       try await db.document("patients/\(context.patientID)/pushDevices/\(state.deviceID)")
-        .setData(["token": token, "updatedAt": FieldValue.serverTimestamp()])
+        .setData(["token": token,
+          "environment": Bundle.main.object(forInfoDictionaryKey: "MEDINAGPushEnvironment") as? String ?? "production",
+          "updatedAt": FieldValue.serverTimestamp()])
     }
     let center = UNUserNotificationCenter.current()
     let pending = await center.pendingNotificationRequests()
@@ -130,6 +136,7 @@ final class PhoneStatus: NSObject, MessagingDelegate {
       "timeZone": TimeZone.autoupdatingCurrent.identifier,
       "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
       "lastFailure": state.lastFailure ?? "", "source": source, "pushError": pushError,
+      "foregroundListenerReady": listenerReady && UIApplication.shared.applicationState == .active,
     ]
     try await db.document("administrators/\(context.plan.id)/phoneStatus/\(context.patientID)").setData(report, merge: true)
     // Idempotent immutable receipt timestamp. Server receipt is distinct from
@@ -161,7 +168,7 @@ final class PhoneStatus: NSObject, MessagingDelegate {
 
 extension PatientAppDelegate {
   func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-    Messaging.messaging().apnsToken = deviceToken
+    PhoneStatus.shared.registered(deviceToken)
   }
   func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
     PhoneStatus.shared.registrationFailed(error)

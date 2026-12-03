@@ -26,14 +26,14 @@ one-pending-notification choice; it must not be hidden behind a green status.
 
 ## Check flow
 
-1. The phone registers its real APNs token with Firebase Messaging. Its FCM token
+1. The phone registers its real APNs token with iOS. Its device token
    is stored under `patients/{patient}/pushDevices/{device}`. Only that patient
    and the backend can read it, not the administrator dashboard.
 2. The administrator's **Phone status** page creates a `phonePings` request. A
    scheduled backend function also requests a check every half hour. The backend
    transaction enforces a 30-minute per-phone dispatch cooldown, including manual
    requests. This is deliberately conservative; it is not a guaranteed wake rate.
-3. The backend sends a background-only FCM/APNs message with priority 5,
+3. Firebase Functions sends a background-only message directly to APNs over HTTP/2 with priority 5,
    `content-available`, a two-minute expiry, and one collapse identifier. No remote
    medication alert is sent; medication presentation remains local.
 4. If iOS invokes the real remote-notification delegate, the phone persists the
@@ -84,14 +84,24 @@ Push capability has been enabled through the App Store Connect API for team
 The targets now declare `remote-notification` background mode and APNs signing
 entitlements. Distribution export must retain `aps-environment=production`.
 
-The Firebase Apple app must also have a valid APNs provider key/certificate.
-An App Store Connect upload key is **not** that credential. Apple documents APNs
-key creation in its Developer portal; Firebase documents uploading it in Project
-settings → Cloud Messaging → Apple app configuration. There is no APNs key
-creation/upload method in the documented App Store Connect/Firebase Management
-APIs used by this project. Do not pretend a capability toggle creates the key.
-Keep the downloaded private key outside Git. Until configured, report actual
-provider failures; do not claim background pings are deployed and verified.
+The backend must also have a real APNs provider key. An App Store Connect upload
+key is **not** that credential. Apple documents creation in its Developer portal;
+fastlane's Developer Portal client also supports CLI creation using an Apple ID
+and 2FA session (not the upload API key). Keep the downloaded key outside Git.
+No Firebase Console upload or Firebase Messaging SDK is needed: the sender uses
+the provider key stored in Secret Manager directly. Configure it via:
+
+```sh
+node scripts/configure-apns-credentials.mjs --key-id APPLE_APNS_KEY_ID --private-key /private/path/AuthKey_ID.p8
+```
+
+This stores `MEDINAG_APNS_CREDENTIALS` in project medinag and grants only that
+secret to the deployed sender's service account. No keys are revoked. The sender
+validates team ZHQLA4T47N, signs a short-lived ES256 provider JWT, sends to the
+main app topic, and distinguishes development/device and production/TestFlight
+tokens. Its JWT cache lasts 45 minutes; redeploy the sender after key rotation.
+Until a real key is configured and a physical phone replies, provider failures
+must remain visible and background pings must not be called verified.
 
 Critical Alerts approval is a separate gate. The ordinary TestFlight target can
 be suppressed by Focus/silent mode. The critical target must not be distributed
@@ -129,6 +139,7 @@ as verified until Apple's entitlement and the patient's permission are present.
 
 - [Apple: background pushes are best effort and provide limited runtime](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app)
 - [Apple: local notification scheduling and handling](https://developer.apple.com/library/archive/documentation/NetworkingInternet/Conceptual/RemoteNotificationsPG/SchedulingandHandlingLocalNotifications.html)
-- [Firebase: Apple client setup and APNs provider key upload](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
+- [Apple: token-authenticated APNs connections](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns)
+- [fastlane: Developer Portal authentication keys](https://github.com/fastlane/fastlane/blob/master/spaceship/docs/DeveloperPortal.md#authentication-keys)
 - [Apple: creating a service private key](https://developer.apple.com/help/account/keys/create-a-private-key/)
 - [Firebase Management API reference](https://firebase.google.com/docs/reference/firebase-management/rest)

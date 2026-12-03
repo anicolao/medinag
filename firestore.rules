@@ -503,7 +503,7 @@ service cloud.firestore {
             'patientUid', 'deviceId', 'schedulerMode', 'lastSeenAt', 'observedAt',
             'nextAlertAt', 'nextEventId', 'nextRequestId', 'nextDoseAt', 'pendingCount',
             'authorized', 'soundEnabled', 'criticalEnabled', 'timeZone', 'build',
-            'lastFailure', 'source', 'pushError', 'lastPingRequestedAt'
+            'lastFailure', 'source', 'pushError', 'lastPingRequestedAt', 'foregroundListenerReady'
           ])
           && (!('lastPingRequestedAt' in request.resource.data)
             || (resource != null && request.resource.data.lastPingRequestedAt == resource.data.lastPingRequestedAt));
@@ -559,7 +559,7 @@ service cloud.firestore {
       match /pushDevices/{deviceId} {
         allow read, delete: if signedIn() && request.auth.uid == patientId;
         allow create, update: if signedIn() && request.auth.uid == patientId
-          && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['token', 'environment', 'updatedAt'])
           && request.resource.data.token is string && request.resource.data.token.size() <= 4096
           && request.resource.data.updatedAt == request.time;
       }

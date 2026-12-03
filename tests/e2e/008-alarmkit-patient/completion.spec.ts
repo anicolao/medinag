@@ -51,6 +51,7 @@ test('the early completion and actual alarm evidence return to the administrator
   if (notifications) {
     await page.goto('/#/phone', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('phone-pending-count')).toHaveText('1');
+    await expect(page.getByTestId('phone-foreground-ready')).toHaveText('Ready in this observation');
     await page.getByRole('button', { name: 'Check phone now' }).click();
     // The native app remains foreground after the real early completion story.
     // This exercises actual Firestore -> native -> OS readback -> Firestore,

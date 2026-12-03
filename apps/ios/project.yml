@@ -375,8 +375,6 @@ targets:
         product: FirebaseCore
       - package: Firebase
         product: FirebaseFirestore
-      - package: Firebase
-        product: FirebaseMessaging
       - package: GoogleSignIn
         product: GoogleSignIn
       - package: GoogleSignIn
@@ -395,8 +393,11 @@ targets:
         <<: *alarmReliabilitySettings
         INFOPLIST_FILE: LocalNotifications/Info.plist
         CODE_SIGN_ENTITLEMENTS: LocalNotifications/Push.entitlements
+        MEDINAG_PUSH_ENVIRONMENT: production
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT"
       configs:
+        Debug:
+          MEDINAG_PUSH_ENVIRONMENT: development
         E2E:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT E2E"
   # Signing this target requires Apple's approved Critical Alerts entitlement.

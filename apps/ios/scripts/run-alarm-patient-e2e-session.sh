@@ -30,4 +30,13 @@ xcodebuild test-without-building -project apps/ios/MediNag.xcodeproj -scheme "$M
 xcrun xcresulttool get test-results summary \
   --path "$MEDINAG_PATIENT_RESULT_BUNDLE" --format json \
   | jq -e '.failedTests == 0 and .skippedTests == 0 and .passedTests > 0'
+# XCTest terminates its tested application during teardown. Explicitly reopen
+# the real app before testing the foreground Firestore check path. No remote
+# notification callback or medication data is injected here.
+if [[ "$MEDINAG_PATIENT_SCHEME" == 'MediNagNotificationPatient' ]]; then
+  node --input-type=module -e '
+    import { execFileSync } from "node:child_process";
+    execFileSync("xcrun", ["simctl", "launch", process.env.MEDINAG_SIMULATOR_ID,
+      "org.boardgamescafe.medinag", ...JSON.parse(process.env.TEST_RUNNER_MEDINAG_PATIENT_LAUNCH_ARGUMENTS)], { stdio: "inherit" });'
+fi
 npx playwright test tests/e2e/008-alarmkit-patient/completion.spec.ts

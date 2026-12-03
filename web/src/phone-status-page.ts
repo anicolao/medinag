@@ -38,6 +38,7 @@ export function mountPhoneStatusPage(root: HTMLElement, repository: PhoneStatusR
             ${item('Critical Alerts', data.criticalEnabled ? 'Enabled' : 'Not enabled — Focus and silent mode can suppress alerts')}
             ${item('Phone time zone', text(data.timeZone))}
             ${item('Build / reporting path', `${text(data.build)} / ${text(data.source)}`)}
+            ${item('Foreground check listener', `<span data-testid="phone-foreground-ready">${data.foregroundListenerReady ? 'Ready in this observation' : 'Not active in this observation'}</span>`)}
           </dl>
           ${data.lastFailure || data.pushError ? `<p role="alert">${text(data.lastFailure || data.pushError)}</p>` : ''}
           ${stale ? '<p role="alert">Phone status is stale (more than 35 minutes old). Current registration is unknown.</p>' : ''}
