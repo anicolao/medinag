@@ -67,7 +67,9 @@ struct DailyStop: LiveActivityIntent {
   init() {}
   init(_ slot: String) { self.slot = slot }
   func perform() async throws -> some IntentResult {
-    try await TrialLog.note("stop_acknowledged slot=\(slot) (response, not medication confirmation)")
+    let tapped = Date()
+    try? await TrialLog.note("stop_acknowledged slot=\(slot) (response, not medication confirmation)")
+    try await StopSync.shared.capture(slot: slot, at: tapped)
     return .result()
   }
 }
@@ -130,6 +132,7 @@ final class Trial: ObservableObject {
       }
       guard !slots.isEmpty else { throw TrialError("No active daily times. Use End trial to remove existing alarms.") }
       guard try await manager.requestAuthorization() == .authorized else { throw TrialError("Allow Alarms in Settings.") }
+      try StopSync.shared.bind(patient: user.uid, admin: admin)
       let desired = Set(slots.map(\.id))
       try TrialLog.note("setup_requested slots=\(slots.sorted().map(\.label).joined(separator: ","))")
       for s in slots.sorted() {
@@ -170,6 +173,7 @@ final class Trial: ObservableObject {
 
 @main
 struct DailyTrialApp: App {
+  @Environment(\.scenePhase) private var phase
   @StateObject var trial = Trial()
   @State var confirmEnd = false
   var body: some Scene {
@@ -186,11 +190,12 @@ struct DailyTrialApp: App {
           ForEach(trial.times, id: \.self) { Text($0) }
         }
         Section("Trial evidence") {
-          Text("Tap Stop when you notice an alarm. This records acknowledgment, not medication taken. Note any silent, late, or Watch-only alerts separately.")
+          Text("Tap Stop when you notice an alarm. Responses sync automatically, including after an offline tap. This is not confirmation of medication taken or sound.")
           if let url = trial.logURL, FileManager.default.fileExists(atPath: url.path) { ShareLink("Share trial log", item: url) }
           Button("End trial", role: .destructive) { confirmEnd = true }.disabled(trial.busy)
         }
-      }.task { await trial.observe() }
+      }.task { StopSync.shared.kick(); await trial.observe() }
+      .onChange(of: phase) { _, new in if new == .active { StopSync.shared.kick() } }
       .onOpenURL { _ = GIDSignIn.sharedInstance.handle($0) }
       .confirmationDialog("Remove MediNag alarms from this iPhone?", isPresented: $confirmEnd) {
         Button("Remove alarms", role: .destructive) { trial.end() }
