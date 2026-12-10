@@ -469,7 +469,9 @@ export const reconcileCoverageIncident = onDocumentWritten(
 
 export const alertAdministrator = onDocumentWritten(
   {
-    document: 'administrators/{administratorId}/systemIncidents/{incidentId}'
+    document: 'administrators/{administratorId}/systemIncidents/{incidentId}',
+    // Explicitly clear the bindings on an already-deployed Twilio sender.
+    secrets: []
   },
   async (event) => {
     const incident = event.data?.after.data();

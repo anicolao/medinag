@@ -41,7 +41,7 @@ test('SMS is log-only: no provider calls, no credentials, durable suppression an
       assert.equal((await incident.get()).data().smsLog, undefined);
     }
     assert.equal(providerCalls, 0);
-    assert.deepEqual(alertAdministrator.__endpoint.secretEnvironmentVariables ?? [], []);
+    assert.deepEqual(alertAdministrator.__endpoint.secretEnvironmentVariables, []);
   } finally { globalThis.fetch = originalFetch; }
 });
 
