@@ -12,6 +12,7 @@ import {
   getDoc,
   getDocs,
   query,
+  runTransaction,
   setDoc,
   serverTimestamp,
   updateDoc,
@@ -127,6 +128,28 @@ test('repeat timing is administrator-wide, validated, and not patient-editable',
   await assertFails(updateDoc(doc(lori, ...path), { repeatIntervalMinutes: 0, updatedAt: now }));
   await assertFails(updateDoc(doc(lori, ...path), { repeatIntervalMinutes: 10, updatedAt: now }));
   await assertFails(updateDoc(doc(steve, ...path), { repeatIntervalMinutes: 1, updatedAt: now }));
+});
+
+test('Stop receipt replay preserves both timestamps and does not write a medication completion', async () => {
+  const patient = environment.authenticatedContext('steve').firestore();
+  const owner = environment.authenticatedContext('lori').firestore();
+  const path = ['administrators', 'lori', 'deviceEvents', 'stop-replay'];
+  const commit = () => runTransaction(patient, async tx => {
+    const ref = doc(patient, ...path);
+    if (!(await tx.get(ref)).exists()) tx.set(ref, {
+      patientUid: 'steve', kind: 'daily_alarm_stop', eventId: 'daily-07:00',
+      observedAt: now, detail: 'scheduledLocalTime=07:00; timeZone=America/Toronto; action=stop',
+      receivedAt: serverTimestamp(), build: '38'
+    });
+  });
+  await assertSucceeds(commit());
+  const original = (await getDoc(doc(owner, ...path))).data();
+  await assertSucceeds(commit());
+  const replayed = (await getDoc(doc(owner, ...path))).data();
+  assert.deepEqual(replayed, original);
+  assert.ok(replayed.observedAt.isEqual(now));
+  assert.ok(replayed.receivedAt instanceof Timestamp);
+  assert.equal(replayed.kind, 'daily_alarm_stop');
 });
 
 before(async () => {
