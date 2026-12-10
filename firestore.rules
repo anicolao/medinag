@@ -486,6 +486,54 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // The patient reports actual SDK inventory. Administrators can request a
+      // check, but cannot forge the phone's acknowledgment or see push tokens.
+      match /phoneStatus/{patientId} {
+        allow read: if ownsAdministrator(administratorId)
+          || (followsAdministrator(administratorId) && request.auth.uid == patientId);
+        allow create, update: if followsAdministrator(administratorId)
+          && request.auth.uid == patientId
+          && request.resource.data.patientUid == patientId
+          && request.resource.data.schedulerMode == 'single'
+          && request.resource.data.deviceId is string
+          && request.resource.data.lastSeenAt == request.time
+          && request.resource.data.pendingCount is int
+          && request.resource.data.pendingCount >= 0
+          && request.resource.data.keys().hasOnly([
+            'patientUid', 'deviceId', 'schedulerMode', 'lastSeenAt', 'observedAt',
+            'nextAlertAt', 'nextEventId', 'nextRequestId', 'nextDoseAt', 'pendingCount',
+            'authorized', 'soundEnabled', 'criticalEnabled', 'timeZone', 'build',
+            'lastFailure', 'source', 'pushError', 'lastPingRequestedAt', 'foregroundListenerReady'
+          ])
+          && (!('lastPingRequestedAt' in request.resource.data)
+            || (resource != null && request.resource.data.lastPingRequestedAt == resource.data.lastPingRequestedAt));
+        allow delete: if false;
+      }
+      match /phonePings/{pingId} {
+        allow read: if ownsAdministrator(administratorId)
+          || (followsAdministrator(administratorId) && resource.data.patientUid == request.auth.uid);
+        allow create: if ownsAdministrator(administratorId)
+          && request.resource.data.keys().hasOnly(['patientUid', 'deviceId', 'requestedAt', 'reason'])
+          && request.resource.data.patientUid == get(/databases/$(database)/documents/administrators/$(administratorId)).data.patientUid
+          && request.resource.data.deviceId is string
+          && request.resource.data.requestedAt == request.time
+          && request.resource.data.reason == 'manual';
+        allow update: if followsAdministrator(administratorId)
+          && resource.data.patientUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'receivedAt', 'receivedOnDeviceAt', 'completedAt', 'outcome', 'receiptSource'
+          ])
+          && request.resource.data.receiptSource in ['apns', 'firestore_foreground']
+          && request.resource.data.receivedOnDeviceAt is timestamp
+          && ((!('receivedAt' in resource.data) && request.resource.data.receivedAt == request.time)
+            || request.resource.data.receivedAt == resource.data.receivedAt)
+          && (!('completedAt' in request.resource.data)
+            || request.resource.data.completedAt == request.time
+            || request.resource.data.completedAt == resource.data.completedAt)
+          && (!('outcome' in request.resource.data) || request.resource.data.outcome in ['verified', 'failed']);
+        allow delete: if false;
+      }
+
       match /systemIncidents/{incidentId} {
         allow read: if ownsAdministrator(administratorId)
           || followsAdministrator(administratorId);
@@ -508,6 +556,13 @@ service cloud.firestore {
     }
 
     match /patients/{patientId} {
+      match /pushDevices/{deviceId} {
+        allow read, delete: if signedIn() && request.auth.uid == patientId;
+        allow create, update: if signedIn() && request.auth.uid == patientId
+          && request.resource.data.keys().hasOnly(['token', 'environment', 'updatedAt'])
+          && request.resource.data.token is string && request.resource.data.token.size() <= 4096
+          && request.resource.data.updatedAt == request.time;
+      }
       allow read: if signedIn() && request.auth.uid == patientId;
       allow create: if signedIn()
         && request.auth.uid == patientId

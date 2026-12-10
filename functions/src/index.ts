@@ -7,9 +7,9 @@ import {
   type DocumentReference
 } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
-import { defineSecret } from 'firebase-functions/params';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   escalateMedicationEvent,
   escalationIncidentId,
@@ -19,13 +19,10 @@ import {
 import { ALERT_OCCURRENCE_HORIZON_DAYS, buildOccurrences, type DoseDefinition } from './materialization.js';
 
 initializeApp();
+export { dispatchPhonePing, monitorPhonePings, reconcilePhoneStatus } from './phone-status.js';
 
 const database = getFirestore();
 const horizonDays = ALERT_OCCURRENCE_HORIZON_DAYS;
-const twilioAccountSid = defineSecret('TWILIO_ACCOUNT_SID');
-const twilioApiKeySid = defineSecret('TWILIO_API_KEY_SID');
-const twilioApiKeySecret = defineSecret('TWILIO_API_KEY_SECRET');
-const twilioFromNumber = defineSecret('TWILIO_FROM_NUMBER');
 
 interface IncidentInput {
   code: string;
@@ -131,88 +128,84 @@ function doseFromDocument(id: string, data: DocumentData): DoseDefinition | null
 
 async function reconcileAdministrator(
   administratorId: string,
-  now = new Date()
+  now = new Date(),
+  requiredPatientUid?: string
 ): Promise<void> {
   const administratorReference = database.doc(`administrators/${administratorId}`);
-  const administratorSnapshot = await administratorReference.get();
-  if (!administratorSnapshot.exists) return;
-  const administrator = administratorSnapshot.data() ?? {};
-  const patientUid = typeof administrator.patientUid === 'string'
-    ? administrator.patientUid
-    : null;
-  const published = administrator.published === true;
-  let patientTimeZone: string | null = null;
-  if (patientUid) {
-    const patient = await database.doc(`patients/${patientUid}`).get();
-    const value = patient.data()?.timeZone;
-    patientTimeZone = typeof value === 'string' && value.length > 0 ? value : null;
-  }
-
-  const dosesSnapshot = await administratorReference.collection('doses').get();
   const eventsReference = administratorReference.collection('medicationEvents');
-  const eventsSnapshot = await eventsReference.get();
-  const desired = new Map<string, ReturnType<typeof buildOccurrences>[number]>();
-
-  if (published && patientUid && patientTimeZone) {
-    for (const document of dosesSnapshot.docs) {
-      const dose = doseFromDocument(document.id, document.data());
-      if (!dose) {
-        await recordIncident(administratorId, `invalid-dose-${document.id}`, {
-          code: 'invalid_dose',
-          message: `Dose ${document.id} could not be materialized.`,
-          severity: 'critical',
-          source: 'backend',
-          patientUid,
-          context: { doseId: document.id }
-        });
-        continue;
+  const invalidDoses = await database.runTransaction(async transaction => {
+    // Independent reads share one transaction/snapshot rather than seven serial
+    // SDK round trips in enrollment. A concurrent medication response forces a
+    // retry, so an older pending snapshot cannot overwrite its completed state.
+    const [administratorSnapshot, dosesSnapshot, eventsSnapshot, requiredPatient] = await Promise.all([
+      transaction.get(administratorReference),
+      transaction.get(administratorReference.collection('doses')),
+      transaction.get(eventsReference),
+      requiredPatientUid ? transaction.get(database.doc(`patients/${requiredPatientUid}`)) : Promise.resolve(null)
+    ]);
+    const administrator = administratorSnapshot.data() ?? {};
+    const patientUid = typeof administrator.patientUid === 'string' ? administrator.patientUid : null;
+    const published = administrator.published === true;
+    if (requiredPatientUid && (!published || patientUid !== requiredPatientUid
+      || requiredPatient?.data()?.followingAdministratorUid !== administratorId)) {
+      throw new HttpsError('permission-denied', 'This schedule is not shared with this account.');
+    }
+    if (!administratorSnapshot.exists) return [];
+    const patient = requiredPatient ?? (patientUid ? await transaction.get(database.doc(`patients/${patientUid}`)) : null);
+    const zone = patient?.data()?.timeZone;
+    const patientTimeZone = typeof zone === 'string' && zone.length > 0 ? zone : null;
+    const invalid: { id: string; patientUid: string }[] = [];
+    const desired = new Map<string, ReturnType<typeof buildOccurrences>[number]>();
+    if (published && patientUid && patientTimeZone) {
+      for (const document of dosesSnapshot.docs) {
+        const dose = doseFromDocument(document.id, document.data());
+        if (!dose) { invalid.push({ id: document.id, patientUid }); continue; }
+        for (const occurrence of buildOccurrences(dose, patientTimeZone, now, horizonDays)) {
+          desired.set(occurrence.id, occurrence);
+        }
       }
-      for (const occurrence of buildOccurrences(
-        dose,
-        patientTimeZone,
-        now,
-        horizonDays
-      )) desired.set(occurrence.id, occurrence);
     }
-  }
-
-  const batch = database.batch();
-  for (const document of eventsSnapshot.docs) {
-    const data = document.data();
-    const scheduled = data.scheduledTime instanceof Timestamp
-      ? data.scheduledTime.toDate()
-      : null;
-    const actionable = data.status !== 'completed';
-    if (actionable && scheduled && scheduled > now && !desired.has(document.id)) {
-      batch.delete(document.ref);
+    for (const document of eventsSnapshot.docs) {
+      const data = document.data();
+      const scheduled = data.scheduledTime instanceof Timestamp ? data.scheduledTime.toDate() : null;
+      if (data.status !== 'completed' && scheduled && scheduled > now && !desired.has(document.id)) {
+        transaction.delete(document.ref);
+      }
     }
-  }
-
-  for (const occurrence of desired.values()) {
-    const reference = eventsReference.doc(occurrence.id);
-    const existing = eventsSnapshot.docs.find(({ id }) => id === occurrence.id);
-    if (existing?.data().status === 'completed') continue;
-    batch.set(reference, {
-      scheduleId: occurrence.scheduleId,
-      medicationName: occurrence.medicationName,
-      occurrenceDate: occurrence.occurrenceDate,
-      scheduledLocalTime: occurrence.scheduledLocalTime,
-      timeZone: occurrence.timeZone,
-      scheduledTime: Timestamp.fromDate(occurrence.scheduledTime),
-      status: existing?.data().status === 'snoozed' ? 'snoozed' : 'pending',
-      snoozeCount: Number(existing?.data().snoozeCount ?? 0),
-      lastSnoozedAt: existing?.data().lastSnoozedAt ?? null,
-      completedAt: null,
-      escalatedAt: existing?.data().escalatedAt ?? null,
-      escalationIncidentId: existing?.data().escalationIncidentId ?? null,
-      createdAt: existing?.data().createdAt ?? FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp()
+    const existingById = new Map(eventsSnapshot.docs.map(document => [document.id, document.data()]));
+    for (const occurrence of desired.values()) {
+      const existing = existingById.get(occurrence.id);
+      if (existing?.status === 'completed') continue;
+      transaction.set(eventsReference.doc(occurrence.id), {
+        scheduleId: occurrence.scheduleId,
+        medicationName: occurrence.medicationName,
+        occurrenceDate: occurrence.occurrenceDate,
+        scheduledLocalTime: occurrence.scheduledLocalTime,
+        timeZone: occurrence.timeZone,
+        scheduledTime: Timestamp.fromDate(occurrence.scheduledTime),
+        status: existing?.status === 'snoozed' ? 'snoozed' : 'pending',
+        snoozeCount: Number(existing?.snoozeCount ?? 0),
+        lastSnoozedAt: existing?.lastSnoozedAt ?? null,
+        completedAt: null,
+        escalatedAt: existing?.escalatedAt ?? null,
+        escalationIncidentId: existing?.escalationIncidentId ?? null,
+        createdAt: existing?.createdAt ?? FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+    return invalid;
+  });
+  // Do not emit incidents/SMS inside a retryable transaction callback.
+  for (const dose of invalidDoses) {
+    await recordIncident(administratorId, `invalid-dose-${dose.id}`, {
+      code: 'invalid_dose', message: `Dose ${dose.id} could not be materialized.`,
+      severity: 'critical', source: 'backend', patientUid: dose.patientUid,
+      context: { doseId: dose.id }
     });
   }
-  await batch.commit();
 }
 
-async function reconcileWithIncident(administratorId: string): Promise<void> {
+async function reconcileWithIncident(administratorId: string, requiredPatientUid?: string): Promise<void> {
   try {
     const configuredNow = process.env.MEDINAG_E2E_LOGICAL_NOW;
     if (configuredNow && process.env.FUNCTIONS_EMULATOR !== 'true') {
@@ -222,8 +215,10 @@ async function reconcileWithIncident(administratorId: string): Promise<void> {
     if (Number.isNaN(now.getTime())) {
       throw new Error('MEDINAG_E2E_LOGICAL_NOW must be an ISO-8601 timestamp.');
     }
-    await reconcileAdministrator(administratorId, now);
+    await reconcileAdministrator(administratorId, now, requiredPatientUid);
   } catch (error) {
+    // A rejected caller is not an administrator's system failure.
+    if (error instanceof HttpsError) throw error;
     logger.error('Medication occurrence reconciliation failed.', {
       administratorId,
       error
@@ -237,6 +232,20 @@ async function reconcileWithIncident(administratorId: string): Promise<void> {
     throw error;
   }
 }
+
+// Enrollment must not mistake a committed follow relationship for a prepared
+// schedule. Firestore triggers remain the repair/update path, but their delivery
+// is asynchronous; this authenticated request acknowledges the actual batch.
+export const prepareFollowedSchedule = onCall(async request => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const patient = await database.doc(`patients/${request.auth.uid}`).get();
+  const administratorId = patient.data()?.followingAdministratorUid;
+  if (typeof administratorId !== 'string') {
+    throw new HttpsError('failed-precondition', 'Choose a schedule first.');
+  }
+  await reconcileWithIncident(administratorId, request.auth.uid);
+  return { prepared: true };
+});
 
 export const reconcileDoseWrite = onDocumentWritten(
   'administrators/{administratorId}/doses/{doseId}',
@@ -257,7 +266,7 @@ export const reconcilePatientWrite = onDocumentWritten(
       before?.followingAdministratorUid,
       after?.followingAdministratorUid
     ].filter((value): value is string => typeof value === 'string'));
-    await Promise.all([...administratorIds].map(reconcileWithIncident));
+    await Promise.all([...administratorIds].map(id => reconcileWithIncident(id)));
   }
 );
 
@@ -388,6 +397,8 @@ export const monitorDeviceCoverage = onSchedule(
       const administrator = document.ref.parent.parent;
       if (!administrator) return;
       const data = document.data();
+      const phone = await administrator.collection('phoneStatus').doc(document.id).get();
+      if (phone.data()?.schedulerMode === 'single') return; // no obsolete 48-hour queue requirement
       await recordIncident(administrator.id, `coverage-${document.id}`, {
         code: 'schedule_coverage_low',
         message: 'The patient phone has less than 48 hours of confirmed reminders.',
@@ -456,98 +467,37 @@ export const reconcileCoverageIncident = onDocumentWritten(
   }
 );
 
-async function sendTwilioSms(to: string, body: string): Promise<{
-  messageId: string;
-  providerState: string;
-}> {
-  const accountSid = process.env.TWILIO_ACCOUNT_SID ?? twilioAccountSid.value();
-  const apiKeySid = process.env.TWILIO_API_KEY_SID
-    ?? process.env.TWILIO_ACCOUNT_SID
-    ?? twilioApiKeySid.value();
-  const apiKeySecret = process.env.TWILIO_API_KEY_SECRET
-    ?? process.env.TWILIO_AUTH_TOKEN
-    ?? twilioApiKeySecret.value();
-  const from = process.env.TWILIO_FROM_NUMBER ?? twilioFromNumber.value();
-  const baseUrl = process.env.MEDINAG_TWILIO_BASE_URL ?? 'https://api.twilio.com';
-  const response = await fetch(
-    `${baseUrl}/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Basic ${Buffer.from(`${apiKeySid}:${apiKeySecret}`).toString('base64')}`,
-        'content-type': 'application/x-www-form-urlencoded'
-      },
-      body: new URLSearchParams({ To: to, From: from, Body: body })
-    }
-  );
-  const result = await response.json() as { sid?: string; status?: string; message?: string };
-  if (!response.ok || !result.sid) {
-    throw new Error(result.message ?? `Twilio rejected the message with ${response.status}.`);
-  }
-  return { messageId: result.sid, providerState: result.status ?? 'accepted' };
-}
-
 export const alertAdministrator = onDocumentWritten(
   {
     document: 'administrators/{administratorId}/systemIncidents/{incidentId}',
-    secrets: [
-      twilioAccountSid,
-      twilioApiKeySid,
-      twilioApiKeySecret,
-      twilioFromNumber
-    ]
+    // Explicitly clear the bindings on an already-deployed Twilio sender.
+    secrets: []
   },
   async (event) => {
     const incident = event.data?.after.data();
     if (!incident || incident.status !== 'open' || incident.smsState !== 'queued') return;
     const reference = event.data?.after.ref;
     if (!reference) return;
-    const claimed = await database.runTransaction(async (transaction) => {
+    const suppressed = await database.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
-      if (snapshot.data()?.smsState !== 'queued') return false;
+      const current = snapshot.data();
+      if (current?.status !== 'open' || current.smsState !== 'queued') return null;
+      const log = {
+        administratorId: event.params.administratorId,
+        incidentId: event.params.incidentId,
+        alertSequence: Number(current.alertSequence ?? 0),
+        body: `MediNag alert: ${String(current.message)}`,
+        delivery: 'disabled'
+      };
       transaction.update(reference, {
-        smsState: 'sending',
-        smsAttempts: FieldValue.increment(1),
-        smsLastAttemptAt: FieldValue.serverTimestamp(),
+        smsState: 'disabled',
+        smsSuppressedAt: FieldValue.serverTimestamp(),
+        smsLog: log,
         updatedAt: FieldValue.serverTimestamp()
       });
-      return true;
+      return log;
     });
-    if (!claimed) return;
-
-    const administrator = await database.doc(
-      `administrators/${event.params.administratorId}`
-    ).get();
-    const smsNumber = administrator.data()?.smsNumber;
-    if (typeof smsNumber !== 'string' || smsNumber.length === 0) {
-      await reference.update({
-        smsState: 'missing_destination',
-        smsError: 'The administrator has no configured SMS number.',
-        updatedAt: FieldValue.serverTimestamp()
-      });
-      return;
-    }
-
-    try {
-      const result = await sendTwilioSms(
-        smsNumber,
-        `MediNag alert: ${String(incident.message)}`
-      );
-      await reference.update({
-        smsState: 'accepted',
-        smsProviderState: result.providerState,
-        smsProviderMessageId: result.messageId,
-        smsAcceptedAt: FieldValue.serverTimestamp(),
-        smsError: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    } catch (error) {
-      logger.error('Administrator SMS delivery failed.', { error });
-      await reference.update({
-        smsState: 'failed',
-        smsError: error instanceof Error ? error.message : 'Unknown SMS error',
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    }
+    if (!suppressed) return;
+    logger.info('SMS delivery disabled: would send administrator alert.', suppressed);
   }
 );

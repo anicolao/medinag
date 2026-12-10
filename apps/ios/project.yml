@@ -366,11 +366,24 @@ targets:
       - target: MediNagAlarmPresentation
   MediNagNotificationPatient: &notificationPatient
     <<: *alarmReliability
+    dependencies:
+      - package: MediNagCore
+        product: MediNagCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: GoogleSignIn
+        product: GoogleSignIn
+      - package: GoogleSignIn
+        product: GoogleSignInSwift
     sources:
       - path: AlarmPatient
         excludes: [Info.plist, ReliabilityInfo.plist, PresentationInfo.plist, PatientAlarmEngine.swift, PatientAlarmIntents.swift]
       - path: LocalNotifications
-        excludes: [Critical.entitlements]
+        excludes: [Critical.entitlements, Push.entitlements]
       - path: MediNag/FirebaseBootstrap.swift
       - path: MediNag/FirebaseSubjectRepository.swift
       - path: MediNag/GoogleSubjectAuthenticator.swift
@@ -379,8 +392,12 @@ targets:
       base: &notificationPatientSettings
         <<: *alarmReliabilitySettings
         INFOPLIST_FILE: LocalNotifications/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LocalNotifications/Push.entitlements
+        MEDINAG_PUSH_ENVIRONMENT: production
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT"
       configs:
+        Debug:
+          MEDINAG_PUSH_ENVIRONMENT: development
         E2E:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT E2E"
   # Signing this target requires Apple's approved Critical Alerts entitlement.
@@ -393,6 +410,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: LocalNotifications/Critical.entitlements
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT MEDINAG_CRITICAL_ALERTS"
       configs:
+        Debug:
+          MEDINAG_PUSH_ENVIRONMENT: development
         E2E:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LOCAL_NOTIFICATION_PATIENT MEDINAG_CRITICAL_ALERTS E2E"
   MediNagNotificationPatientUITests:

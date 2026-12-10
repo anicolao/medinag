@@ -13,7 +13,7 @@ await signInWithCredential(auth, GoogleAuthProvider.credential(state.administrat
 const db = getFirestore(app);
 const [host, port] = state.emulators.firestoreHost.split(':');
 connectFirestoreEmulator(db, host, Number(port));
-for (const name of ['deviceEvents', 'systemIncidents', 'deviceCoverage']) {
+for (const name of ['medicationEvents', 'deviceEvents', 'systemIncidents', 'deviceCoverage']) {
   const result = await getDocs(collection(db, 'administrators', state.administratorId, name));
   const values = result.docs.map(doc => ({ id: doc.id, ...doc.data() }));
   console.log('ACTUAL_ALARMKIT_DIAGNOSTICS', name, JSON.stringify(name === 'deviceEvents'

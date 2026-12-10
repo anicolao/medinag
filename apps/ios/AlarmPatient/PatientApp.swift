@@ -17,6 +17,7 @@ final class PatientAppDelegate: NSObject, UIApplicationDelegate {
     #if LOCAL_NOTIFICATION_PATIENT
     LocalNotificationActions.register()
     UNUserNotificationCenter.current().delegate = self
+    PhoneStatus.shared.register(application)
     #endif
     BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshID, using: .main) { task in
       Self.refresh(task)
@@ -29,7 +30,7 @@ final class PatientAppDelegate: NSObject, UIApplicationDelegate {
     let request = BGAppRefreshTaskRequest(identifier: refreshID)
     #if LOCAL_NOTIFICATION_PATIENT
     // Request an early opportunity; iOS decides whether/when it actually runs.
-    // The preloaded queue must never depend on this request being honored.
+    // Exactly one request is registered; no guaranteed background cadence.
     request.earliestBeginDate = Date().addingTimeInterval(15 * 60)
     #else
     request.earliestBeginDate = Date().addingTimeInterval(24 * 60 * 60)
@@ -88,6 +89,11 @@ struct PatientApp: App {
               await session.reload()
               _ = await PatientAlarmEngine.shared.run(.reconcile)
               await session.reload()
+              #if LOCAL_NOTIFICATION_PATIENT
+              // Replay real pending Firestore requests after activation. A
+              // snapshot received while inactive must not be lost forever.
+              PhoneStatus.shared.observe(session.local, forceRestart: true)
+              #endif
               session.scheduleFlush()
               PatientAppDelegate.requestRefresh()
             }
@@ -122,6 +128,13 @@ struct PatientView: View {
               .accessibilityIdentifier("follow-plan-\(plan.id)")
           }
           .navigationTitle("Choose your schedule")
+          .disabled(session.busy)
+          .overlay {
+            if session.busy { ProgressView("Preparing your schedule…") }
+          }
+          .safeAreaInset(edge: .bottom) {
+            if !session.message.isEmpty { Text(session.message).padding() }
+          }
         }
       }
       .padding(24)

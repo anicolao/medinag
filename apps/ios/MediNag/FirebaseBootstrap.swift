@@ -4,6 +4,29 @@ import FirebaseFirestore
 import Foundation
 
 enum FirebaseBootstrap {
+  static func prepareFollowedSchedule() async throws {
+    guard let user = Auth.auth().currentUser,
+      let project = FirebaseApp.app()?.options.projectID else { throw PatientRepositoryError.planUnavailable }
+    let endpoint: URL?
+    if let emulator = EmulatorConfiguration.resolve(arguments: ProcessInfo.processInfo.arguments) {
+      endpoint = URL(string: "http://\(emulator.host):5001/\(project)/us-central1/prepareFollowedSchedule")
+    } else {
+      endpoint = URL(string: "https://us-central1-\(project).cloudfunctions.net/prepareFollowedSchedule")
+    }
+    guard let endpoint else { throw PatientRepositoryError.planUnavailable }
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("Bearer \(try await user.getIDToken())", forHTTPHeaderField: "Authorization")
+    request.httpBody = Data("{\"data\":{}}".utf8)
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+    guard (response as? HTTPURLResponse)?.statusCode == 200,
+      (payload?["result"] as? [String: Any])?["prepared"] as? Bool == true else {
+      throw PatientRepositoryError.planUnavailable
+    }
+  }
+
   @discardableResult
   static func configure() -> Bool {
     if FirebaseApp.app() != nil {

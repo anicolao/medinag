@@ -13,7 +13,7 @@ permissions:
 jobs:
   regenerate:
     name: Generate pinned visual baselines
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 10
 
     steps:

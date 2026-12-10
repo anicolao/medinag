@@ -76,6 +76,10 @@ actor PatientAlarmEngine {
           state.events.append(response.updatedEvent)
         }
         try trace("schedule_received", detail: "\(incoming.count) real Firestore occurrences")
+        // Publish the real received dose before awaiting OS registration. A
+        // patient within the early-response window need not wait for AlarmKit
+        // to finish installing the future alarm to see/respond to that dose.
+        NotificationCenter.default.post(name: .patientAlarmChanged, object: nil)
         try await reconcile()
       case .reconcile:
         try await reconcile()

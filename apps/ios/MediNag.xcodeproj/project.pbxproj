@@ -21,6 +21,7 @@
 		121F0F2704A37FD4377A17D2 /* 004-ios-respond-to-dose-claims.json in Resources */ = {isa = PBXBuildFile; fileRef = 826894021FDC8D70F0BC68AD /* 004-ios-respond-to-dose-claims.json */; };
 		126BEDDEAFCE8B1D594EF25D /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = DCCACC546DAE8B14EEDABA62 /* GoogleSignInSwift */; };
 		16F9005039C38C4C4E940F78 /* PatientConnectedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31F157C7C8DEC66F0A40854A /* PatientConnectedUITests.swift */; };
+		1719A8F22538AF99768A83D2 /* PhoneStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 173A609F5C94C09FE4296876 /* PhoneStatus.swift */; };
 		18813EDBADEA939F200D330F /* DeviceReminderNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8AE92D6C639434FE879A93 /* DeviceReminderNotifications.swift */; };
 		1C58148D393C99C895D4A9E6 /* RespondToDoseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D656BA9AA939DF66BCDFBB5B /* RespondToDoseUITests.swift */; };
 		1C5D78AE1E03E83850C244EF /* PrototypeMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E0843E634AFA878218D81F /* PrototypeMetadata.swift */; };
@@ -60,6 +61,7 @@
 		572D229837A95B34C77D2BD2 /* MediNagCore in Frameworks */ = {isa = PBXBuildFile; productRef = F3EA7EADE62E20463173EB66 /* MediNagCore */; };
 		58EBD7211CBC6A9E14202841 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = B5892A530B10858FF0D39A1F /* GoogleSignIn */; };
 		58F3F76FBBB9BF6DB9CFC445 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 92470C45FC578C9D39A7790B /* FirebaseFirestore */; };
+		5BC32BBA1ACC8FB06BB771B5 /* PhoneStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 173A609F5C94C09FE4296876 /* PhoneStatus.swift */; };
 		5C0C1DB930C7B3443EFD9A93 /* MediNagCore in Frameworks */ = {isa = PBXBuildFile; productRef = 89C226ACAEC59BFF0FE82B34 /* MediNagCore */; };
 		5CCA3C99B4DC826EC0EC0E47 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 29F2D0A0FBA33DECBAAAC014 /* README.md */; };
 		5DAEC636212B07C699C7C889 /* BaselineUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CC75C055D9A6013F4F9356 /* BaselineUITests.swift */; };
@@ -341,6 +343,7 @@
 		122A61DD05C036D5C6EF1A41 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		12FED33D73C05C906D87ECB7 /* LocalNotificationActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNotificationActions.swift; sourceTree = "<group>"; };
 		14A28B788BC626A5A5910CB1 /* ReminderRefreshCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderRefreshCoordinator.swift; sourceTree = "<group>"; };
+		173A609F5C94C09FE4296876 /* PhoneStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneStatus.swift; sourceTree = "<group>"; };
 		17FBDC8AFB9BD883CB83CC5D /* ReliabilityInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = ReliabilityInfo.plist; sourceTree = "<group>"; };
 		195B1836C64226BBFBDE3D67 /* MediNagNotificationPatientUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MediNagNotificationPatientUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1C4984FB11665ABC22BE0FC3 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -772,6 +775,7 @@
 				A1A3F3C908082E308E39E2C8 /* Info.plist */,
 				12FED33D73C05C906D87ECB7 /* LocalNotificationActions.swift */,
 				110EFC9C1106F17FAA6C0AC3 /* LocalNotificationEngine.swift */,
+				173A609F5C94C09FE4296876 /* PhoneStatus.swift */,
 			);
 			path = LocalNotifications;
 			sourceTree = "<group>";
@@ -1726,6 +1730,7 @@
 				276B92CCADB037DC43F90E27 /* PatientAlarmState.swift in Sources */,
 				94771BABBFBEDC68EA4AC762 /* PatientApp.swift in Sources */,
 				082BFF267170B3598649CF95 /* PatientSession.swift in Sources */,
+				5BC32BBA1ACC8FB06BB771B5 /* PhoneStatus.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1741,6 +1746,7 @@
 				9EC054F6B9AA41308B66A715 /* PatientAlarmState.swift in Sources */,
 				8E2B7E5E849C08A4AEB8A83E /* PatientApp.swift in Sources */,
 				8EC7F1E8B2820927A5948043 /* PatientSession.swift in Sources */,
+				1719A8F22538AF99768A83D2 /* PhoneStatus.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2145,6 +2151,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MEDINAG_PUSH_ENVIRONMENT = production;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;
@@ -2604,6 +2611,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LocalNotifications/Push.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -2615,6 +2623,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MEDINAG_PUSH_ENVIRONMENT = production;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;
@@ -2679,6 +2688,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MEDINAG_PUSH_ENVIRONMENT = development;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;
@@ -2878,6 +2888,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MEDINAG_PUSH_ENVIRONMENT = production;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;
@@ -2978,6 +2989,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LocalNotifications/Push.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -2989,6 +3001,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MEDINAG_PUSH_ENVIRONMENT = development;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;
@@ -3316,6 +3329,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LocalNotifications/Push.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -3327,6 +3341,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				MEDINAG_PUSH_ENVIRONMENT = production;
 				PRODUCT_BUNDLE_IDENTIFIER = org.boardgamescafe.medinag;
 				PRODUCT_NAME = MediNag;
 				SDKROOT = iphoneos;

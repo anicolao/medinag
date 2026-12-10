@@ -5,13 +5,23 @@ import { mountSchedulesPage } from './schedules-page';
 import { mountSettingsPage } from './settings-page';
 import { mountSignInPage } from './sign-in-page';
 import { mountTodayPage } from './today-page';
+import { mountPhoneStatusPage } from './phone-status-page';
 
 const root = document.querySelector<HTMLElement>('#app');
 if (!root) {
   throw new Error('MediNag application root is missing.');
 }
 
-const services = createApplicationServices();
+document.documentElement.dataset.appStarted = 'true';
+const services = createApplicationServices(stage => {
+  document.documentElement.dataset.initializationStage = stage;
+  const progress = document.querySelector<HTMLElement>('[data-testid="initialization-progress"]');
+  if (progress) progress.textContent = stage === 'authenticating'
+    ? 'Checking your sign-in…' : 'Opening your workspace…';
+}).then(application => {
+  document.documentElement.dataset.appServicesReady = 'true';
+  return application;
+});
 let unmountPage: (() => void) | undefined;
 let routeVersion = 0;
 
@@ -47,6 +57,11 @@ const renderRoute = async (): Promise<void> => {
     throw new Error('Authenticated application services are incomplete.');
   }
 
+  if (window.location.hash === '#/phone' && application.phoneStatus) {
+    unmountPage = mountPhoneStatusPage(root, application.phoneStatus, application.administrator,
+      application.account, () => markReady(version));
+    return;
+  }
   if (window.location.hash === '#/settings') {
     unmountPage = mountSettingsPage(
       root,
@@ -76,8 +91,17 @@ const renderRoute = async (): Promise<void> => {
   );
 };
 
+const reportInitializationFailure = (error: unknown): void => {
+  console.error('Dashboard initialization failed.', error);
+  delete document.documentElement.dataset.appReady;
+  const message = document.createElement('p');
+  message.setAttribute('role', 'alert');
+  message.textContent = 'The dashboard could not load. Please reload to try again.';
+  root.replaceChildren(message);
+};
+
 window.addEventListener('hashchange', () => {
-  void renderRoute();
+  void renderRoute().catch(reportInitializationFailure);
 });
 
-void renderRoute();
+void renderRoute().catch(reportInitializationFailure);
