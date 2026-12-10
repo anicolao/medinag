@@ -7,7 +7,6 @@ import {
   type DocumentReference
 } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
-import { defineSecret } from 'firebase-functions/params';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
@@ -24,10 +23,6 @@ export { dispatchPhonePing, monitorPhonePings, reconcilePhoneStatus } from './ph
 
 const database = getFirestore();
 const horizonDays = ALERT_OCCURRENCE_HORIZON_DAYS;
-const twilioAccountSid = defineSecret('TWILIO_ACCOUNT_SID');
-const twilioApiKeySid = defineSecret('TWILIO_API_KEY_SID');
-const twilioApiKeySecret = defineSecret('TWILIO_API_KEY_SECRET');
-const twilioFromNumber = defineSecret('TWILIO_FROM_NUMBER');
 
 interface IncidentInput {
   code: string;
@@ -472,98 +467,35 @@ export const reconcileCoverageIncident = onDocumentWritten(
   }
 );
 
-async function sendTwilioSms(to: string, body: string): Promise<{
-  messageId: string;
-  providerState: string;
-}> {
-  const accountSid = process.env.TWILIO_ACCOUNT_SID ?? twilioAccountSid.value();
-  const apiKeySid = process.env.TWILIO_API_KEY_SID
-    ?? process.env.TWILIO_ACCOUNT_SID
-    ?? twilioApiKeySid.value();
-  const apiKeySecret = process.env.TWILIO_API_KEY_SECRET
-    ?? process.env.TWILIO_AUTH_TOKEN
-    ?? twilioApiKeySecret.value();
-  const from = process.env.TWILIO_FROM_NUMBER ?? twilioFromNumber.value();
-  const baseUrl = process.env.MEDINAG_TWILIO_BASE_URL ?? 'https://api.twilio.com';
-  const response = await fetch(
-    `${baseUrl}/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Basic ${Buffer.from(`${apiKeySid}:${apiKeySecret}`).toString('base64')}`,
-        'content-type': 'application/x-www-form-urlencoded'
-      },
-      body: new URLSearchParams({ To: to, From: from, Body: body })
-    }
-  );
-  const result = await response.json() as { sid?: string; status?: string; message?: string };
-  if (!response.ok || !result.sid) {
-    throw new Error(result.message ?? `Twilio rejected the message with ${response.status}.`);
-  }
-  return { messageId: result.sid, providerState: result.status ?? 'accepted' };
-}
-
 export const alertAdministrator = onDocumentWritten(
   {
-    document: 'administrators/{administratorId}/systemIncidents/{incidentId}',
-    secrets: [
-      twilioAccountSid,
-      twilioApiKeySid,
-      twilioApiKeySecret,
-      twilioFromNumber
-    ]
+    document: 'administrators/{administratorId}/systemIncidents/{incidentId}'
   },
   async (event) => {
     const incident = event.data?.after.data();
     if (!incident || incident.status !== 'open' || incident.smsState !== 'queued') return;
     const reference = event.data?.after.ref;
     if (!reference) return;
-    const claimed = await database.runTransaction(async (transaction) => {
+    const suppressed = await database.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
-      if (snapshot.data()?.smsState !== 'queued') return false;
+      const current = snapshot.data();
+      if (current?.status !== 'open' || current.smsState !== 'queued') return null;
+      const log = {
+        administratorId: event.params.administratorId,
+        incidentId: event.params.incidentId,
+        alertSequence: Number(current.alertSequence ?? 0),
+        body: `MediNag alert: ${String(current.message)}`,
+        delivery: 'disabled'
+      };
       transaction.update(reference, {
-        smsState: 'sending',
-        smsAttempts: FieldValue.increment(1),
-        smsLastAttemptAt: FieldValue.serverTimestamp(),
+        smsState: 'disabled',
+        smsSuppressedAt: FieldValue.serverTimestamp(),
+        smsLog: log,
         updatedAt: FieldValue.serverTimestamp()
       });
-      return true;
+      return log;
     });
-    if (!claimed) return;
-
-    const administrator = await database.doc(
-      `administrators/${event.params.administratorId}`
-    ).get();
-    const smsNumber = administrator.data()?.smsNumber;
-    if (typeof smsNumber !== 'string' || smsNumber.length === 0) {
-      await reference.update({
-        smsState: 'missing_destination',
-        smsError: 'The administrator has no configured SMS number.',
-        updatedAt: FieldValue.serverTimestamp()
-      });
-      return;
-    }
-
-    try {
-      const result = await sendTwilioSms(
-        smsNumber,
-        `MediNag alert: ${String(incident.message)}`
-      );
-      await reference.update({
-        smsState: 'accepted',
-        smsProviderState: result.providerState,
-        smsProviderMessageId: result.messageId,
-        smsAcceptedAt: FieldValue.serverTimestamp(),
-        smsError: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    } catch (error) {
-      logger.error('Administrator SMS delivery failed.', { error });
-      await reference.update({
-        smsState: 'failed',
-        smsError: error instanceof Error ? error.message : 'Unknown SMS error',
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    }
+    if (!suppressed) return;
+    logger.info('SMS delivery disabled: would send administrator alert.', suppressed);
   }
 );

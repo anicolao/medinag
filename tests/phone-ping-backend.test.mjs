@@ -5,9 +5,45 @@ import assert from 'node:assert/strict';
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')) throw new Error('Loopback Firestore emulator required; never run fixture writes against a cloud project.');
 process.env.GCLOUD_PROJECT = 'demo-medinag';
 process.env.FUNCTIONS_EMULATOR = 'true';
-const { dispatchPhonePing, monitorPhonePings, reconcilePhoneStatus, prepareFollowedSchedule } = await import('../functions/lib/index.js');
+const { dispatchPhonePing, monitorPhonePings, reconcilePhoneStatus, prepareFollowedSchedule, alertAdministrator } = await import('../functions/lib/index.js');
 const { getFirestore, Timestamp } = await import('../functions/node_modules/firebase-admin/lib/firestore/index.js');
 const db = getFirestore();
+
+test('SMS is log-only: no provider calls, no credentials, durable suppression and duplicate protection', async () => {
+  // Explicit backend fixtures, not a patient journey or evidence of SMS delivery.
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async () => { providerCalls += 1; throw new Error('SMS must never call a provider'); };
+  try {
+    for (const hasNumber of [true, false]) {
+      const admin = db.doc(`administrators/sms-disabled-${hasNumber}`);
+      await admin.set(hasNumber ? { smsNumber: '+15555550100' } : {});
+      const incident = admin.collection('systemIncidents').doc('log-only');
+      await incident.set({ status: 'open', smsState: 'queued', smsAttempts: 0,
+        alertSequence: 1, message: 'Backend integration alert' });
+      const event = { data: { after: await incident.get() },
+        params: { administratorId: admin.id, incidentId: incident.id } };
+      await Promise.all([alertAdministrator.run(event), alertAdministrator.run(event)]);
+      const logged = (await incident.get()).data();
+      assert.equal(logged.smsState, 'disabled');
+      assert.equal(logged.smsAttempts, 0);
+      assert.ok(logged.smsSuppressedAt instanceof Timestamp);
+      assert.deepEqual(logged.smsLog, { administratorId: admin.id, incidentId: incident.id,
+        alertSequence: 1, body: 'MediNag alert: Backend integration alert', delivery: 'disabled' });
+      assert.equal(logged.smsAcceptedAt, undefined);
+      assert.equal(logged.smsProviderMessageId, undefined);
+      await alertAdministrator.run(event);
+      assert.ok((await incident.get()).data().smsSuppressedAt.isEqual(logged.smsSuppressedAt));
+      // A stale queued event must not process an incident that has since resolved.
+      await incident.set({ status: 'resolved', smsState: 'queued', smsAttempts: 0 });
+      await alertAdministrator.run(event);
+      assert.equal((await incident.get()).data().smsState, 'queued');
+      assert.equal((await incident.get()).data().smsLog, undefined);
+    }
+    assert.equal(providerCalls, 0);
+    assert.deepEqual(alertAdministrator.__endpoint.secretEnvironmentVariables ?? [], []);
+  } finally { globalThis.fetch = originalFetch; }
+});
 
 test('real transactions: failed dispatch is not a wake; deadlines deduplicate and late recovery retains history', async () => {
   const admin = db.doc('administrators/backend-ping-unit-admin');
