@@ -21,5 +21,18 @@ import Foundation
     let remaining = try restored.read().pending
     precondition(remaining.count == 1 && remaining[0].owner.patient == "patient2")
     print("Stop receipt survives restart offline with original UUID, owner and timestamp; ACK removes only that receipt.")
+    var utc = Calendar(identifier:.gregorian); utc.timeZone = TimeZone(secondsFromGMT:0)!
+    let iso = ISO8601DateFormatter()
+    let plan = TrialPlan(ids:["08:00":"a","08:21":"b"], snooze:10, retry:3)
+    func at(_ time:String) -> Date { iso.date(from:"2026-12-11T" + time + ":00Z")! }
+    let anchor = plan.latest(at:at("08:00"),calendar:utc)!
+    precondition(anchor.eventID == "a_20261211" && anchor.due == at("08:00"))
+    // follow() uses the patient's local calendar; run these fixtures under TZ=UTC.
+    precondition(plan.follow(for:anchor,at:at("08:03"),snoozed:true)?.deadline == at("08:10"))
+    precondition(plan.follow(for:anchor,at:at("08:12"),snoozed:true)?.deadline == at("08:20"))
+    precondition(plan.follow(for:anchor,at:at("08:12"),snoozed:false)?.deadline == at("08:15"))
+    precondition(plan.follow(for:anchor,at:at("08:20"),snoozed:true) == nil)
+    precondition(plan.follow(for:anchor,at:at("08:22"),snoozed:true) == nil)
+    print("Original dose anchor, exact boundaries, Stop retry, and supersession passed.")
   }
 }
