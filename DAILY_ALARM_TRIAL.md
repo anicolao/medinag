@@ -7,7 +7,7 @@ MediNag? Use a separate trusted reminder during the trial.
 1. Install the Daily build from TestFlight. Tap **Load and arm daily alarms**,
    allow alarms, and compare the displayed times with your dashboard. If setup
    is not verified or any time is missing, don't count the trial as started.
-2. Lock the phone. Leave the Watch/Mac as you normally use them. For build 39
+2. Lock the phone. Leave the Watch/Mac as you normally use them. For build 40
    try **Yes, I will** on the alarm, then **Stop** on the follow-up. Unlock
    if requested. Try **Yes, I will** inside the app, then explicitly **Yes, I did**
    after the next Stop. On another occurrence try Stop without answering.
@@ -38,7 +38,7 @@ Retries keep the same UUID and original timestamp. Offline or suspended phones
 may report later, on connectivity or the next execution opportunity. No upload
 is required to ring, stop, or recur. Build 37's older logs aren't backfilled.
 **Share trial log** is optional for diagnostics. Builds 37–38 did not write
-medication completions. Build 39 installs new recurring alarm IDs to pick up
+medication completions. Build 40 installs new recurring alarm IDs to pick up
 both controls: use Load and arm once after upgrading. Alarm Stop opens the
 response screen and schedules one safety alarm on the next repeat boundary.
 Either snooze schedules one follow-up on the next snooze boundary measured from

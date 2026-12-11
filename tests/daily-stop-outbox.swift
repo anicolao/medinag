@@ -24,6 +24,7 @@ import Foundation
     var utc = Calendar(identifier:.gregorian); utc.timeZone = TimeZone(secondsFromGMT:0)!
     let iso = ISO8601DateFormatter()
     let plan = TrialPlan(ids:["08:00":"a","08:21":"b"], snooze:10, retry:3)
+    precondition(TrialPlan.retryMinutes(nil) == 3 && TrialPlan.retryMinutes(4) == 4 && TrialPlan.retryMinutes("bad") == nil)
     func at(_ time:String) -> Date { iso.date(from:"2026-12-11T" + time + ":00Z")! }
     let anchor = plan.latest(at:at("08:00"),calendar:utc)!
     precondition(anchor.eventID == "a_20261211" && anchor.due == at("08:00"))

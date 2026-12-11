@@ -143,7 +143,7 @@ final class Trial: ObservableObject {
       guard !slots.isEmpty else { throw TrialError("No active daily times. Use End trial to remove existing alarms.") }
       guard try await manager.requestAuthorization() == .authorized else { throw TrialError("Allow Alarms in Settings.") }
       guard let snooze = owner.get("snoozeIntervalMinutes") as? Int,
-        let retry = owner.get("repeatIntervalMinutes") as? Int,
+        let retry = TrialPlan.retryMinutes(owner.get("repeatIntervalMinutes")),
         retry > 0, snooze > retry, snooze <= 60 else { throw TrialError("Check the administrator's reminder intervals.") }
       let planConfig = TrialPlan(ids:ids, snooze:snooze, retry:retry)
       try StopSync.shared.bind(patient: user.uid, admin: admin, plan:planConfig)

@@ -50,6 +50,9 @@ struct TrialFollow: Codable, Equatable {
   let deadline: Date
 }
 struct TrialPlan: Codable, Equatable {
+  // Existing plan documents predate this optional field. Match the dashboard
+  // and Firestore rule default; reject malformed values instead of guessing.
+  static func retryMinutes(_ raw: Any?) -> Int? { raw == nil ? 3 : raw as? Int }
   let ids: [String:String]
   let snooze, retry: Int
   func latest(at now: Date, calendar: Calendar = .autoupdatingCurrent) -> TrialDose? {
