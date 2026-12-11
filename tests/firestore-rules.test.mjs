@@ -12,6 +12,7 @@ import {
   getDoc,
   getDocs,
   query,
+  runTransaction,
   setDoc,
   serverTimestamp,
   updateDoc,
@@ -127,6 +128,53 @@ test('repeat timing is administrator-wide, validated, and not patient-editable',
   await assertFails(updateDoc(doc(lori, ...path), { repeatIntervalMinutes: 0, updatedAt: now }));
   await assertFails(updateDoc(doc(lori, ...path), { repeatIntervalMinutes: 10, updatedAt: now }));
   await assertFails(updateDoc(doc(steve, ...path), { repeatIntervalMinutes: 1, updatedAt: now }));
+});
+
+test('daily actions: Stop is evidence only, each snooze source is distinct, only explicit Did completes', async () => {
+  const patient = environment.authenticatedContext('steve').firestore();
+  const event = doc(patient, 'administrators/lori/medicationEvents/dose');
+  for (const [kind, status, count] of [
+    ['daily_alarm_stop','pending',0], ['daily_alarm_will','snoozed',1],
+    ['daily_app_will','snoozed',2], ['daily_app_did','completed',2]
+  ]) {
+    const log = doc(patient, 'administrators/lori/deviceEvents/' + kind);
+    const commit = () => runTransaction(patient, async tx => {
+      if ((await tx.get(log)).exists()) return;
+      if (kind !== 'daily_alarm_stop') {
+        const prior = (await tx.get(event)).data();
+        tx.update(event, kind === 'daily_app_did' ? {status,completedAt:now,updatedAt:serverTimestamp()} :
+          {status,lastSnoozedAt:now,snoozeCount:prior.snoozeCount + 1,updatedAt:serverTimestamp()});
+      }
+      tx.set(log, {patientUid:'steve',kind,eventId:'dose',observedAt:now,
+        detail:'rules integration fixture',receivedAt:serverTimestamp(),build:'39'});
+    });
+    await assertSucceeds(commit()); await assertSucceeds(commit());
+    const actual = (await getDoc(event)).data();
+    assert.equal(actual.status,status); assert.equal(actual.snoozeCount,count);
+    assert.equal(actual.completedAt !== null,kind === 'daily_app_did');
+  }
+});
+
+test('Stop receipt replay preserves both timestamps and does not write a medication completion', async () => {
+  const patient = environment.authenticatedContext('steve').firestore();
+  const owner = environment.authenticatedContext('lori').firestore();
+  const path = ['administrators', 'lori', 'deviceEvents', 'stop-replay'];
+  const commit = () => runTransaction(patient, async tx => {
+    const ref = doc(patient, ...path);
+    if (!(await tx.get(ref)).exists()) tx.set(ref, {
+      patientUid: 'steve', kind: 'daily_alarm_stop', eventId: 'daily-07:00',
+      observedAt: now, detail: 'scheduledLocalTime=07:00; timeZone=America/Toronto; action=stop',
+      receivedAt: serverTimestamp(), build: '38'
+    });
+  });
+  await assertSucceeds(commit());
+  const original = (await getDoc(doc(owner, ...path))).data();
+  await assertSucceeds(commit());
+  const replayed = (await getDoc(doc(owner, ...path))).data();
+  assert.deepEqual(replayed, original);
+  assert.ok(replayed.observedAt.isEqual(now));
+  assert.ok(replayed.receivedAt instanceof Timestamp);
+  assert.equal(replayed.kind, 'daily_alarm_stop');
 });
 
 before(async () => {

@@ -76,6 +76,12 @@ fail() {
   exit 1
 }
 
+if [[ "${MEDINAG_DAILY_TRIAL:-0}" == "1" ]]; then
+  [[ "$release_scheme" == "MediNag" ]] || fail 'Select the daily trial alone.'
+  release_scheme=MediNagDailyTrial
+  phone_only=1
+fi
+
 if [[ ! -x "$developer_directory/usr/bin/xcodebuild" ]]; then
   fail "Xcode was not found at $developer_directory"
 fi
@@ -199,7 +205,7 @@ build_number="${MEDINAG_BUILD_NUMBER:-$(jq '([.data[].attributes.version | tonum
 
 release_root="$repository_root/apps/ios/DerivedData/TestFlight/$build_number"
 archive_path="$release_root/MediNag.xcarchive"
-derived_data_path="$release_root/DerivedData"
+derived_data_path="${MEDINAG_ARCHIVE_DERIVED_DATA:-$release_root/DerivedData}"
 result_bundle_path="$release_root/Archive.xcresult"
 source_manifest="$release_root/archive-source.json"
 if [[ "$release_operation" == '--publish-archive' ]]; then
@@ -286,7 +292,9 @@ if [[ "$phone_only" == "1" ]]; then
     || fail "Live Activities are not declared in the prototype"
   [[ -n "$(/usr/libexec/PlistBuddy -c 'Print :NSAlarmKitUsageDescription' "$info_plist")" ]] \
     || fail "AlarmKit authorization usage description is missing"
-  [[ -f "$application_path/MediNagAlarm.caf" ]] || fail "The prototype alarm sound is missing"
+  if [[ "$release_scheme" != MediNagDailyTrial ]]; then
+    [[ -f "$application_path/MediNagAlarm.caf" ]] || fail "The prototype alarm sound is missing"
+  fi
   codesign --verify --deep --strict "$activity_application"
   fi
 else
