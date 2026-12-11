@@ -167,6 +167,7 @@
 		EA38A42453EF9C924C798909 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2273A57654E11B25A99C6EB /* Assets.xcassets */; };
 		EAFD7E7354CD5DECD8F0E3E3 /* PatientSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D08782DF1E5929FC04F29A6 /* PatientSession.swift */; };
 		EBC910BD72F1E79FB3D049D2 /* PatientAlarmIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A256706D86422AB8A06F347 /* PatientAlarmIntents.swift */; };
+		ECAA628E92E5AA71FBE56694 /* TrialActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 333213AB63153CA3FB64B163 /* TrialActions.swift */; };
 		ECF684623440DCACC79A26D8 /* MediNagCore in Frameworks */ = {isa = PBXBuildFile; productRef = 891F89D16D8D0D01FCEB1516 /* MediNagCore */; };
 		EE7BC9CB60420046C1F2B6E4 /* NotificationServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8187B68655A62CA3923A2B4 /* NotificationServices.swift */; };
 		EF1058B47FD34620B2900096 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40CEA95857E46BC3BCB442C0 /* AppDelegate.swift */; };
@@ -383,6 +384,7 @@
 		2EDDFBEF0047774D7999312C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		308089DAB1637436AB191692 /* MediNag.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MediNag.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		31F157C7C8DEC66F0A40854A /* PatientConnectedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatientConnectedUITests.swift; sourceTree = "<group>"; };
+		333213AB63153CA3FB64B163 /* TrialActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrialActions.swift; sourceTree = "<group>"; };
 		3A5AC9567CC364E6F9A59ED1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		40CEA95857E46BC3BCB442C0 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		41AF5BA34B89B6691AE11D38 /* MediNagDailyTrial.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MediNagDailyTrial.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -754,6 +756,7 @@
 				6E12E5DF6A632FE346A1BEF2 /* Info.plist */,
 				BE01463767337FCA2090F5D9 /* StopOutbox.swift */,
 				B73B4C4B40589B48AAC01CD9 /* StopSync.swift */,
+				333213AB63153CA3FB64B163 /* TrialActions.swift */,
 			);
 			path = DailyTrial;
 			sourceTree = "<group>";
@@ -1750,6 +1753,7 @@
 				74B49D189FD2422F37BDA516 /* PrototypeMetadata.swift in Sources */,
 				15FD49F2CEAAC1352C5B3D88 /* StopOutbox.swift in Sources */,
 				E7B166F343A936D4A7D23BAD /* StopSync.swift in Sources */,
+				ECAA628E92E5AA71FBE56694 /* TrialActions.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -26,7 +26,9 @@ struct DailySlot: Hashable, Comparable {
   }
   var label: String { String(format: "%02d:%02d", hour, minute) }
   // Stable within this app, so opening/setup never generates duplicate alarms.
-  var id: UUID { UUID(uuidString: "32f5f717-78be-4cf1-8681-00000000\(String(format: "%02d%02d", hour, minute))")! }
+  // New namespace: build 38's registrations have no secondary intent. Install
+  // and verify the replacement set before removing the older namespace.
+  var id: UUID { UUID(uuidString: "32f5f717-78be-4cf1-8682-00000000\(String(format: "%02d%02d", hour, minute))")! }
   var schedule: Alarm.Schedule {
     .relative(.init(time: .init(hour: hour, minute: minute),
       repeats: .weekly([.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday])))
@@ -63,13 +65,16 @@ enum TrialLog {
 struct DailyStop: LiveActivityIntent {
   static let title: LocalizedStringResource = "Acknowledge daily alarm"
   static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
+  static var supportedModes: IntentModes { [.foreground(.deferred)] }
   @Parameter(title: "Scheduled local time") var slot: String
+  @Parameter(title: "Follow-up identifier") var followID: String?
   init() {}
-  init(_ slot: String) { self.slot = slot }
+  init(_ slot: String, follow: UUID?) { self.slot = slot; followID = follow?.uuidString }
   func perform() async throws -> some IntentResult {
-    let tapped = Date()
-    try? await TrialLog.note("stop_acknowledged slot=\(slot) (response, not medication confirmation)")
-    try await StopSync.shared.capture(slot: slot, at: tapped)
+    // Persist the prompt before requesting the deferred foreground presentation.
+    // Still open the app for a response if follow-up registration fails.
+    do { try await TrialActions.shared.act(.stop, slot:slot, token:followID) }
+    catch { await TrialActions.shared.note("daily_stop_error",error.localizedDescription,slot:slot) }
     return .result()
   }
 }
@@ -97,7 +102,10 @@ final class Trial: ObservableObject {
       var last: [UUID: Alarm.State] = [:]
       for await alarms in manager.alarmUpdates {
         for a in alarms where a.state != last[a.id] {
-          try TrialLog.note("os_state_observed id=\(a.id) state=\(a.state) (not sound evidence)")
+          TrialActions.shared.note("daily_os_state", "id=\(a.id) state=\(a.state); observed, not sound evidence")
+        }
+        for id in last.keys where !alarms.contains(where: { $0.id == id }) {
+          TrialActions.shared.note("daily_os_absent", "id=\(id); not an acknowledgment")
         }
         last = Dictionary(uniqueKeysWithValues: alarms.map { ($0.id,$0.state) })
         try inventory()
@@ -123,30 +131,34 @@ final class Trial: ObservableObject {
         throw TrialError("Your schedule is no longer shared. Use End trial to remove existing alarms.")
       }
       let doses = try await plan.collection("doses").whereField("active", isEqualTo: true).getDocuments(source: .server)
-      var slots = Set<DailySlot>()
+      var slots = Set<DailySlot>(), ids: [String:String] = [:]
       for doc in doses.documents {
         guard Set(doc.get("daysOfWeek") as? [Int] ?? []) == Set(1...7) else {
           throw TrialError("This trial only supports daily doses. No alarm changes were made.")
         }
-        slots.insert(try DailySlot(doc.get("scheduledTime") as? String ?? ""))
+        let slot = try DailySlot(doc.get("scheduledTime") as? String ?? "")
+        guard slots.insert(slot).inserted else { throw TrialError("Two active doses have the same time.") }
+        ids[slot.label] = doc.documentID
       }
       guard !slots.isEmpty else { throw TrialError("No active daily times. Use End trial to remove existing alarms.") }
       guard try await manager.requestAuthorization() == .authorized else { throw TrialError("Allow Alarms in Settings.") }
-      try StopSync.shared.bind(patient: user.uid, admin: admin)
-      let desired = Set(slots.map(\.id))
+      guard let snooze = owner.get("snoozeIntervalMinutes") as? Int,
+        let retry = owner.get("repeatIntervalMinutes") as? Int,
+        retry > 0, snooze > retry, snooze <= 60 else { throw TrialError("Check the administrator's reminder intervals.") }
+      let planConfig = TrialPlan(ids:ids, snooze:snooze, retry:retry)
+      try StopSync.shared.bind(patient: user.uid, admin: admin, plan:planConfig)
+      var desired = Set(slots.map(\.id))
       try TrialLog.note("setup_requested slots=\(slots.sorted().map(\.label).joined(separator: ","))")
       for s in slots.sorted() {
         if try manager.alarms.contains(where: s.matches) { continue }
-        let attr = AlarmAttributes<PrototypeMetadata>(
-          presentation: AlarmPresentation(alert: .init(title: "MediNag reminder")),
-          metadata: nil, tintColor: .teal)
-        _ = try await manager.schedule(id: s.id, configuration: .init(
-          schedule: s.schedule, attributes: attr, stopIntent: DailyStop(s.label), sound: .default))
+        _ = try await manager.schedule(id:s.id, configuration:TrialActions.shared.config(slot:s.label,follow:nil,schedule:s.schedule))
       }
       guard try slots.allSatisfy({ slot in try manager.alarms.contains(where: slot.matches) }) else {
         throw TrialError("iOS did not confirm all daily schedules.")
       }
       // Once replacements are verified, retire only this bundle's older mechanisms.
+      if let f = try StopSync.shared.box().read().follow, f.deadline > Date(),
+        planConfig.latest(at:f.deadline) == f.dose, try manager.alarms.contains(where:{ $0.id == f.id }) { desired.insert(f.id) }
       for a in try manager.alarms where !desired.contains(a.id) { try manager.cancel(id: a.id) }
       let center = UNUserNotificationCenter.current()
       center.removeAllPendingNotificationRequests()
@@ -155,18 +167,21 @@ final class Trial: ObservableObject {
         Set(try manager.alarms.map(\.id)) == desired else { throw TrialError("Unexpected reminders remain; check setup again.") }
       try inventory()
       try TrialLog.note("os_daily_registrations_verified slots=\(times.joined(separator: ","))")
-      message = "Daily times verified with iOS. Tap Stop when you notice each alarm."
+      TrialActions.shared.note("daily_armed", "slots=\(times.joined(separator: ",")); snooze=\(snooze); repeat=\(retry)")
+      message = "Daily alarms verified. Stop to respond, or choose Yes, I will to snooze."
     } catch {
       try? inventory()
       message = "Setup not verified: \(error.localizedDescription)"
-      try? TrialLog.note("setup_failed \(error.localizedDescription)")
+      TrialActions.shared.note("daily_setup_failed", error.localizedDescription)
     }
   }
   func end() {
     do {
       for alarm in try manager.alarms { try manager.cancel(id: alarm.id) }
       guard try manager.alarms.isEmpty else { throw TrialError("Some alarms remain.") }
-      try TrialLog.note("trial_ended"); try inventory(); message = "Daily trial ended."
+      TrialActions.shared.note("daily_trial_ended", "Alarms removed")
+      try StopSync.shared.box().change { $0.prompt = nil; $0.follow = nil; $0.plan = nil }
+      TrialActions.shared.refresh(); try inventory(); message = "Daily trial ended."
     } catch { message = error.localizedDescription }
   }
 }
@@ -175,10 +190,17 @@ final class Trial: ObservableObject {
 struct DailyTrialApp: App {
   @Environment(\.scenePhase) private var phase
   @StateObject var trial = Trial()
+  @ObservedObject var actions = TrialActions.shared
   @State var confirmEnd = false
   var body: some Scene {
     WindowGroup {
       Form {
+        if let dose = actions.prompt {
+          Section("Medication scheduled for \(dose.slot)") {
+            Button("Yes, I did") { Task { try await actions.act(.appDid, slot:dose.slot, token:nil, displayed:dose) } }
+            Button("Yes, I will") { Task { try await actions.act(.appWill, slot:dose.slot, token:nil, displayed:dose) } }
+          }.onAppear { actions.note("daily_prompt_presented", "Response screen appeared", slot:dose.slot,dose:dose) }
+        } else {
         Section("Daily alarm trial") {
           Text("Load your linked schedule once. iPhone repeats each time daily without opening MediNag. Load again after schedule changes.")
           Button("Load and arm daily alarms") { Task { await trial.arm() } }.disabled(trial.busy)
@@ -190,12 +212,17 @@ struct DailyTrialApp: App {
           ForEach(trial.times, id: \.self) { Text($0) }
         }
         Section("Trial evidence") {
-          Text("Tap Stop when you notice an alarm. Responses sync automatically, including after an offline tap. This is not confirmation of medication taken or sound.")
+          Text("Stop opens the response screen. Only Yes, I did confirms medication taken. Either Yes, I will button snoozes.")
           if let url = trial.logURL, FileManager.default.fileExists(atPath: url.path) { ShareLink("Share trial log", item: url) }
           Button("End trial", role: .destructive) { confirmEnd = true }.disabled(trial.busy)
         }
-      }.task { StopSync.shared.kick(); await trial.observe() }
-      .onChange(of: phase) { _, new in if new == .active { StopSync.shared.kick() } }
+        }
+        if !actions.error.isEmpty { Text(actions.error) }
+      }.task { actions.refresh(); StopSync.shared.kick(); await trial.observe() }
+      .onChange(of: phase) { _, new in
+        if new == .active { actions.refresh(); StopSync.shared.kick() }
+        actions.note("daily_app_phase", String(describing:new))
+      }
       .onOpenURL { _ = GIDSignIn.sharedInstance.handle($0) }
       .confirmationDialog("Remove MediNag alarms from this iPhone?", isPresented: $confirmEnd) {
         Button("Remove alarms", role: .destructive) { trial.end() }

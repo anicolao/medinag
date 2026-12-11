@@ -18,11 +18,15 @@ final class StopSync {
     }
     path.start(queue: DispatchQueue(label: "medinag.daily-stop-connectivity"))
   }
-  private func box() throws -> StopOutbox {
+  func box() throws -> StopOutbox {
     try StopOutbox(file: TrialLog.file().deletingLastPathComponent().appendingPathComponent("daily-stop-outbox.json"))
   }
-  func bind(patient: String, admin: String) throws {
-    try box().change { $0.owner = .init(patient: patient, administrator: admin) }
+  func bind(patient: String, admin: String, plan: TrialPlan) throws {
+    let owner = StopOutbox.Owner(patient: patient, administrator: admin)
+    try box().change {
+      if $0.owner != owner { $0.prompt = nil; $0.completed = nil; $0.follow = nil }
+      $0.owner = owner; $0.plan = plan
+    }
     kick()
   }
   func capture(slot: String, at date: Date) throws {
@@ -73,9 +77,26 @@ final class StopSync {
         // If the previous commit succeeded but ACK/local deletion didn't, adopt
         // the existing record. Never replace its original receivedAt.
         guard !(try tx.getDocument(ref)).exists else { return nil }
-        tx.setData(["patientUid": r.owner.patient, "kind": "daily_alarm_stop",
-          "eventId": "daily-\(r.slot)", "observedAt": Timestamp(date: r.tapped),
-          "detail": "scheduledLocalTime=\(r.slot); timeZone=\(r.zone); action=stop",
+        let kind = r.kind ?? "daily_alarm_stop"
+        var applied = ""
+        if let dose = r.dose, ["daily_app_did", "daily_app_will", "daily_alarm_will"].contains(kind) {
+          let event = db.document("administrators/\(r.owner.administrator)/medicationEvents/\(dose.eventID)")
+          let snapshot = try tx.getDocument(event)
+          if let time = snapshot.get("scheduledTime") as? Timestamp, time.dateValue() == dose.due,
+             ["pending","snoozed"].contains(snapshot.get("status") as? String ?? "") {
+            if kind == "daily_app_did" {
+              tx.updateData(["status":"completed","completedAt":Timestamp(date:r.tapped),
+                "updatedAt":FieldValue.serverTimestamp()], forDocument:event)
+            } else {
+              tx.updateData(["status":"snoozed","snoozeCount":FieldValue.increment(Int64(1)),
+                "lastSnoozedAt":Timestamp(date:r.tapped),"updatedAt":FieldValue.serverTimestamp()], forDocument:event)
+            }
+            applied = "; medicationEventUpdated=true"
+          } else { applied = "; medicationEventUpdated=false" }
+        }
+        tx.setData(["patientUid": r.owner.patient, "kind": kind,
+          "eventId": r.dose?.eventID ?? "daily-\(r.slot)", "observedAt": Timestamp(date: r.tapped),
+          "detail": "scheduledLocalTime=\(r.slot); timeZone=\(r.zone); \(r.detail ?? "action=stop")\(applied)",
           "receivedAt": FieldValue.serverTimestamp(), "build": r.build], forDocument: ref)
       } catch { errorPointer?.pointee = error as NSError }
       return nil
