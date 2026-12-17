@@ -328,7 +328,7 @@ targets:
     postBuildScripts: *embedFirebase
   # Matched presentation-path experiment: identical executable sources/settings,
   # with only Live Activity packaging enabled. No countdown or custom actions.
-  MediNagAlarmPresentation:
+  MediNagAlarmPresentation: &alarmPresentation
     <<: *alarmReliability
     settings:
       base:
@@ -350,6 +350,18 @@ targets:
         product: GoogleSignIn
       - package: GoogleSignIn
         product: GoogleSignInSwift
+  MediNagDailyTrial:
+    <<: *alarmPresentation
+    sources:
+      - path: DailyTrial
+      - path: AlarmPrototypeShared
+      - path: MediNag/GoogleSubjectAuthenticator.swift
+      - path: MediNag/Assets.xcassets
+    settings:
+      base:
+        <<: *alarmReliabilitySettings
+        INFOPLIST_FILE: DailyTrial/Info.plist
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited)"
   MediNagAlarmPresentationUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -535,6 +547,12 @@ targets:
       - target: MediNag
 
 schemes:
+  MediNagDailyTrial:
+    build:
+      targets:
+        MediNagDailyTrial: all
+    archive:
+      config: Release
   MediNagNotificationPatient:
     build:
       targets:
