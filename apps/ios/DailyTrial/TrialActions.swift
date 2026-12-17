@@ -7,7 +7,8 @@ import OSLog
 @MainActor
 final class TrialActions: ObservableObject {
   static let shared = TrialActions()
-  @Published var prompt: TrialDose?
+  @Published var snapshot = StopOutbox.State()
+  var changing = Set<UUID>()
   @Published var error = ""
   private let manager = AlarmManager.shared
   private var sync: StopSync { .shared }
@@ -15,7 +16,7 @@ final class TrialActions: ObservableObject {
   func refresh() {
     do {
       let state = try sync.box().read()
-      prompt = state.plan?.latest(at: Date()) == state.prompt ? state.prompt : nil
+      snapshot = state
     } catch { self.error = error.localizedDescription }
   }
   func note(_ kind: String, _ detail: String, slot: String = "", dose: TrialDose? = nil) {
@@ -35,7 +36,7 @@ final class TrialActions: ObservableObject {
   }
   func config(slot: String, follow: UUID?, schedule: Alarm.Schedule) -> AlarmManager.AlarmConfiguration<PrototypeMetadata> {
     let attr = AlarmAttributes<PrototypeMetadata>(presentation: AlarmPresentation(alert: .init(
-      title: "MediNag reminder", secondaryButton: AlarmButton(text: "Yes, I will", textColor: .white,
+      title: "Medication reminder", secondaryButton: AlarmButton(text: "Yes, I will", textColor: .white,
       systemImageName: "zzz"), secondaryButtonBehavior: .custom)), metadata: nil, tintColor: .teal)
     return .init(schedule: schedule, attributes: attr, stopIntent: DailyStop(slot, follow: follow),
       secondaryIntent: TrialWill(slot, follow: follow), sound: .default)
@@ -45,45 +46,65 @@ final class TrialActions: ObservableObject {
   func act(_ action: Action, slot: String, token: String?, displayed: TrialDose? = nil) async throws {
     let now = Date()
     let state = try sync.box().read()
-    guard let plan = state.plan, let dose = plan.latest(at: now), dose.slot == slot,
-      state.completed != dose,
-      token == nil || (state.follow?.id.uuidString == token && state.follow?.dose == dose),
-      displayed == nil || (state.prompt == displayed && displayed == dose) else {
+    let early = action == .appDid && displayed != nil && displayed == state.early(at:now)
+    guard let plan = state.plan, let dose = early ? displayed : plan.latest(at: now),
+      dose.slot == slot, (state.completed?.due ?? .distantPast) < dose.due,
+      displayed != nil || token != nil || state.follow?.dose != dose,
+      token == nil || (token == dose.backupID.uuidString && state.follow?.dose != dose)
+        || (state.follow?.id.uuidString == token && state.follow?.dose == dose),
+      displayed == nil || (displayed == dose && (early || state.active(at:now) == dose)) else {
       note("daily_stale_action_ignored", "action=\(action.rawValue)", slot:slot)
       refresh(); return
     }
     let target = action == .appDid ? nil : plan.follow(for:dose, at:now, snoozed:action != .stop)
+    let source = displayed != nil ? (early ? "early" : "app") :
+      (token == dose.backupID.uuidString ? "backup" : (token == nil ? "primary" : "follow"))
     // Commit the user's action, durable prompt and outbox in one local write before any await.
-    try record(action.rawValue, "due=\(dose.due.ISO8601Format()); sourceAlarm=\(token ?? "recurring"); next=\(target?.deadline.ISO8601Format() ?? "none")",
+    try record(action.rawValue, "due=\(dose.due.ISO8601Format()); source=\(source); sourceAlarm=\(token ?? "recurring"); next=\(target?.deadline.ISO8601Format() ?? "none")",
       slot:slot, dose:dose, at:now) {
       $0.prompt = action == .stop ? dose : nil
       if action == .appDid { $0.completed = dose }
       $0.follow = target
     }
     refresh()
+    if let target { changing.insert(target.id) }
+    defer { if let target { changing.remove(target.id) } }
     do {
-      if let old = state.follow, try manager.alarms.contains(where: { $0.id == old.id }) {
-        try manager.cancel(id:old.id)
-        note("daily_follow_cancelled", "id=\(old.id)", slot:slot, dose:dose)
-      }
-      if action == .alarmWill, token == nil {
-        let id = try DailySlot(slot).id
-        if try manager.alarms.contains(where: { $0.id == id && $0.state == .alerting }) {
-          try manager.stop(id:id) // stop this presentation, never cancel the recurring schedule
+      if !early {
+        let slotTime = try DailySlot(slot)
+        for primary in try manager.alarms where slotTime.owns(primary) && primary.state == .alerting {
+          do { try manager.stop(id:primary.id) }
+          catch { note("daily_primary_stop_failed", error.localizedDescription, slot:slot,dose:dose) }
         }
       }
-      guard let target else { return }
-      _ = try await manager.schedule(id:target.id,
-        configuration:config(slot:slot, follow:target.id, schedule:.fixed(target.deadline)))
-      guard try sync.box().read().follow == target else {
-        if try manager.alarms.contains(where: { $0.id == target.id }) { try manager.cancel(id:target.id) }
-        return
+      if let target {
+        _ = try await manager.schedule(id:target.id,
+          configuration:config(slot:slot, follow:target.id, schedule:.fixed(target.deadline)))
+        guard try sync.box().read().follow == target else {
+          if try manager.alarms.contains(where: { $0.id == target.id }) { try manager.cancel(id:target.id) }
+          return
+        }
+        guard try manager.alarms.contains(where: { $0.id == target.id && $0.schedule == .fixed(target.deadline) }) else {
+          throw NSError(domain:"DailyTrial",code:2,userInfo:[NSLocalizedDescriptionKey:"Follow-up not found at expected time in AlarmKit."])
+        }
+        note("daily_follow_registered", "id=\(target.id); deadline=\(target.deadline.ISO8601Format()); not delivery", slot:slot,dose:dose)
       }
-      guard try manager.alarms.contains(where: { $0.id == target.id && $0.schedule == .fixed(target.deadline) }) else {
-        throw NSError(domain:"DailyTrial",code:2,userInfo:[NSLocalizedDescriptionKey:"Follow-up not found at expected time in AlarmKit."])
+      // Do not retire the backup until the response is durable and any
+      // replacement reminder is verified. Never cancel the recurring primary.
+      if try manager.alarms.contains(where: { $0.id == dose.backupID }) {
+        try manager.cancel(id:dose.backupID)
+        note("daily_backup_cancelled", "id=\(dose.backupID); source=\(source)", slot:slot,dose:dose)
       }
-      note("daily_follow_registered", "id=\(target.id); deadline=\(target.deadline.ISO8601Format()); not delivery", slot:slot,dose:dose)
+      if let old = state.follow, try manager.alarms.contains(where: { $0.id == old.id }) {
+        try manager.cancel(id:old.id)
+        note("daily_follow_cancelled", "id=\(old.id)", slot:slot,dose:old.dose)
+      }
+      await Trial.shared.reconcile()
     } catch {
+      if let target, (try? manager.alarms.contains(where: { $0.id == target.id })) != true {
+        try? sync.box().change { if $0.follow == target { $0.follow = nil; $0.prompt = dose } }
+        refresh()
+      }
       self.error = error.localizedDescription
       note("daily_follow_failed", error.localizedDescription, slot:slot,dose:dose)
       throw error

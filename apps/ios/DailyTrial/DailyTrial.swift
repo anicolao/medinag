@@ -6,7 +6,7 @@ import FirebaseCore
 import FirebaseFirestore
 import GoogleSignIn
 import SwiftUI
-import UserNotifications
+import UIKit
 
 private struct TrialError: LocalizedError {
   let message: String
@@ -26,18 +26,31 @@ struct DailySlot: Hashable, Comparable {
   }
   var label: String { String(format: "%02d:%02d", hour, minute) }
   // Stable within this app, so opening/setup never generates duplicate alarms.
-  // New namespace: build 38's registrations have no secondary intent. Install
-  // and verify the replacement set before removing the older namespace.
+  // Keep build 40's recurring alarm IDs and intents across upgrades.
   var id: UUID { UUID(uuidString: "32f5f717-78be-4cf1-8682-00000000\(String(format: "%02d%02d", hour, minute))")! }
-  var schedule: Alarm.Schedule {
-    .relative(.init(time: .init(hour: hour, minute: minute),
-      repeats: .weekly([.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday])))
+  // A second identity lets us verify the replacement before retiring the old one.
+  func primaryID(skipping date: Date?) -> UUID {
+    guard let date else { return id }
+    let day = Calendar.current.component(.weekday,from:date)
+    return UUID(uuidString:id.uuidString.replacingOccurrences(of:"32F5F717",with:"32F5F72\(day)"))!
+  }
+  func owns(_ alarm: Alarm) -> Bool {
+    guard case .relative(let s) = alarm.schedule else { return false }
+    return s.time.hour == hour && s.time.minute == minute && alarm.id.uuidString.hasPrefix("32F5F7")
+  }
+  private func days(skipping date: Date?) -> [Locale.Weekday] {
+    var days: [Locale.Weekday] = [.sunday,.monday,.tuesday,.wednesday,.thursday,.friday,.saturday]
+    if let date { days.remove(at:Calendar.current.component(.weekday,from:date)-1) }
+    return days
+  }
+  func schedule(skipping date: Date?) -> Alarm.Schedule {
+    .relative(.init(time:.init(hour:hour, minute:minute),repeats:.weekly(days(skipping:date))))
   }
   static func <(l: Self, r: Self) -> Bool { l.label < r.label }
-  func matches(_ alarm: Alarm) -> Bool {
-    guard alarm.id == id, case .relative(let s) = alarm.schedule,
-      case .weekly(let days) = s.repeats else { return false }
-    return s.time.hour == hour && s.time.minute == minute && Set(days).count == 7
+  func matches(_ alarm: Alarm, skipping date: Date?) -> Bool {
+    guard alarm.id == primaryID(skipping:date), case .relative(let s) = alarm.schedule,
+      case .weekly(let actual) = s.repeats else { return false }
+    return s.time.hour == hour && s.time.minute == minute && Set(actual) == Set(days(skipping:date))
   }
 }
 
@@ -81,152 +94,256 @@ struct DailyStop: LiveActivityIntent {
 
 @MainActor
 final class Trial: ObservableObject {
-  @Published var times: [String] = []
-  @Published var message = ""
-  @Published var busy = false
-  @Published var logURL: URL?
-  let manager = AlarmManager.shared
-  func inventory() throws {
-    let alarms = try manager.alarms
-    times = alarms.compactMap { alarm in
-      guard case .relative(let s) = alarm.schedule,
-        let slot = try? DailySlot(String(format: "%02d:%02d", s.time.hour, s.time.minute)),
-        slot.matches(alarm) else { return nil }
-      return slot.label
-    }.sorted()
-    logURL = try TrialLog.file()
-  }
+  static let shared = Trial()
+  var managerDenied: Bool { manager.authorizationState == .denied }
+  private let manager = AlarmManager.shared
+  private let actions = TrialActions.shared
+  private let sync = StopSync.shared
+  private var listeners: [ListenerRegistration] = []
+  private var watching: StopOutbox.Owner?
+  private var loading = false, reload = false
+  private var installing = false, rerun = false
+  @Published var problem = ""
+  @Published var signInNeeded = false
+
   func observe() async {
-    do {
-      try inventory()
-      var last: [UUID: Alarm.State] = [:]
-      for await alarms in manager.alarmUpdates {
-        for a in alarms where a.state != last[a.id] {
-          TrialActions.shared.note("daily_os_state", "id=\(a.id) state=\(a.state); observed, not sound evidence")
-        }
-        for id in last.keys where !alarms.contains(where: { $0.id == id }) {
-          TrialActions.shared.note("daily_os_absent", "id=\(id); not an acknowledgment")
-        }
-        last = Dictionary(uniqueKeysWithValues: alarms.map { ($0.id,$0.state) })
-        try inventory()
+    var last: [UUID: Alarm.State] = [:]
+    for await alarms in manager.alarmUpdates {
+      for a in alarms where a.state != last[a.id] {
+        actions.note("daily_os_state", "id=\(a.id) state=\(a.state); observed, not sound evidence")
       }
-    } catch { message = error.localizedDescription }
-  }
-  func arm() async {
-    guard !busy else { return }
-    busy = true; defer { busy = false }
-    do {
-      if FirebaseApp.app() == nil { FirebaseApp.configure() }
-      let user: FirebaseAuth.User
-      if let existing = Auth.auth().currentUser { user = existing }
-      else { user = try await GooglePatientAuthenticator.signIn() }
-      let db = Firestore.firestore()
-      let patient = try await db.document("patients/\(user.uid)").getDocument(source: .server)
-      guard let admin = patient.get("followingAdministratorUid") as? String, !admin.isEmpty else {
-        throw TrialError("This account is not linked to a schedule. Nothing was armed.")
+      for id in last.keys where !alarms.contains(where: { $0.id == id }) {
+        actions.note("daily_os_absent", "id=\(id); not an acknowledgment")
       }
-      let plan = db.document("administrators/\(admin)")
-      let owner = try await plan.getDocument(source: .server)
-      guard owner.get("published") as? Bool == true, owner.get("patientUid") as? String == user.uid else {
-        throw TrialError("Your schedule is no longer shared. Use End trial to remove existing alarms.")
-      }
-      let doses = try await plan.collection("doses").whereField("active", isEqualTo: true).getDocuments(source: .server)
-      var slots = Set<DailySlot>(), ids: [String:String] = [:]
-      for doc in doses.documents {
-        guard Set(doc.get("daysOfWeek") as? [Int] ?? []) == Set(1...7) else {
-          throw TrialError("This trial only supports daily doses. No alarm changes were made.")
-        }
-        let slot = try DailySlot(doc.get("scheduledTime") as? String ?? "")
-        guard slots.insert(slot).inserted else { throw TrialError("Two active doses have the same time.") }
-        ids[slot.label] = doc.documentID
-      }
-      guard !slots.isEmpty else { throw TrialError("No active daily times. Use End trial to remove existing alarms.") }
-      guard try await manager.requestAuthorization() == .authorized else { throw TrialError("Allow Alarms in Settings.") }
-      guard let snooze = owner.get("snoozeIntervalMinutes") as? Int,
-        let retry = TrialPlan.retryMinutes(owner.get("repeatIntervalMinutes")),
-        retry > 0, snooze > retry, snooze <= 60 else { throw TrialError("Check the administrator's reminder intervals.") }
-      let planConfig = TrialPlan(ids:ids, snooze:snooze, retry:retry)
-      try StopSync.shared.bind(patient: user.uid, admin: admin, plan:planConfig)
-      var desired = Set(slots.map(\.id))
-      try TrialLog.note("setup_requested slots=\(slots.sorted().map(\.label).joined(separator: ","))")
-      for s in slots.sorted() {
-        if try manager.alarms.contains(where: s.matches) { continue }
-        _ = try await manager.schedule(id:s.id, configuration:TrialActions.shared.config(slot:s.label,follow:nil,schedule:s.schedule))
-      }
-      guard try slots.allSatisfy({ slot in try manager.alarms.contains(where: slot.matches) }) else {
-        throw TrialError("iOS did not confirm all daily schedules.")
-      }
-      // Once replacements are verified, retire only this bundle's older mechanisms.
-      if let f = try StopSync.shared.box().read().follow, f.deadline > Date(),
-        planConfig.latest(at:f.deadline) == f.dose, try manager.alarms.contains(where:{ $0.id == f.id }) { desired.insert(f.id) }
-      for a in try manager.alarms where !desired.contains(a.id) { try manager.cancel(id: a.id) }
-      let center = UNUserNotificationCenter.current()
-      center.removeAllPendingNotificationRequests()
-      center.removeAllDeliveredNotifications()
-      guard await center.pendingNotificationRequests().isEmpty,
-        Set(try manager.alarms.map(\.id)) == desired else { throw TrialError("Unexpected reminders remain; check setup again.") }
-      try inventory()
-      try TrialLog.note("os_daily_registrations_verified slots=\(times.joined(separator: ","))")
-      TrialActions.shared.note("daily_armed", "slots=\(times.joined(separator: ",")); snooze=\(snooze); repeat=\(retry)")
-      message = "Daily alarms verified. Stop to respond, or choose Yes, I will to snooze."
-    } catch {
-      try? inventory()
-      message = "Setup not verified: \(error.localizedDescription)"
-      TrialActions.shared.note("daily_setup_failed", error.localizedDescription)
+      last = Dictionary(uniqueKeysWithValues: alarms.map { ($0.id,$0.state) })
     }
   }
-  func end() {
+
+  func start(interactive: Bool = false) async {
+    if loading { reload = true; return }
+    loading = true
+    defer { loading = false }
     do {
-      for alarm in try manager.alarms { try manager.cancel(id: alarm.id) }
-      guard try manager.alarms.isEmpty else { throw TrialError("Some alarms remain.") }
-      TrialActions.shared.note("daily_trial_ended", "Alarms removed")
-      try StopSync.shared.box().change { $0.prompt = nil; $0.follow = nil; $0.plan = nil }
-      TrialActions.shared.refresh(); try inventory(); message = "Daily trial ended."
-    } catch { message = error.localizedDescription }
+      if FirebaseApp.app() == nil { FirebaseApp.configure() }
+      if interactive { _ = try await GooglePatientAuthenticator.signIn() }
+      guard let user = Auth.auth().currentUser else { signInNeeded = true; return }
+      signInNeeded = false
+      actions.refresh()
+      sync.kick()
+      if actions.snapshot.owner?.patient != nil && actions.snapshot.owner?.patient != user.uid { try unlink() }
+      if manager.authorizationState == .notDetermined { _ = try await manager.requestAuthorization() }
+      guard manager.authorizationState == .authorized else { throw TrialError("Allow alarms in Settings.") }
+      if actions.snapshot.owner?.patient == user.uid { await reconcile() }
+      repeat {
+        reload = false
+        try await load(patient:user.uid)
+      } while reload
+    } catch {
+      problem = error.localizedDescription
+      actions.note("daily_setup_failed",problem)
+    }
+  }
+
+  private func load(patient uid: String) async throws {
+    let db = Firestore.firestore()
+    let patient = db.document("patients/\(uid)")
+    let link = try await patient.getDocument(source:.server)
+    guard let admin = link.get("followingAdministratorUid") as? String, !admin.isEmpty else {
+      try unlink()
+      throw TrialError("No linked schedule.")
+    }
+    let owner = StopOutbox.Owner(patient:uid, administrator:admin)
+    let ref = db.document("administrators/\(admin)")
+    let doses = ref.collection("doses").whereField("active", isEqualTo:true)
+    if watching != owner {
+      listeners.forEach { $0.remove() }
+      watching = owner
+      listeners = [
+        patient.addSnapshotListener { _, error in Task { @MainActor in Trial.shared.changed(error != nil) } },
+        ref.addSnapshotListener { _, error in Task { @MainActor in Trial.shared.changed(error != nil) } },
+        doses.addSnapshotListener { _, error in Task { @MainActor in Trial.shared.changed(error != nil) } }
+      ]
+    }
+    let account = try await ref.getDocument(source:.server)
+    guard account.get("published") as? Bool == true, account.get("patientUid") as? String == uid else {
+      try unlink()
+      throw TrialError("Schedule no longer shared.")
+    }
+    guard let snooze = account.get("snoozeIntervalMinutes") as? Int,
+      let retry = TrialPlan.retryMinutes(account.get("repeatIntervalMinutes")),
+      retry > 0, snooze > retry, snooze <= 60 else { throw TrialError("Invalid reminder intervals.") }
+    let docs = try await doses.getDocuments(source:.server)
+    var ids: [String:String] = [:]
+    for doc in docs.documents {
+      guard Set(doc.get("daysOfWeek") as? [Int] ?? []) == Set(1...7) else {
+        throw TrialError("Only daily schedules are supported.")
+      }
+      let slot = try DailySlot(doc.get("scheduledTime") as? String ?? "")
+      guard ids[slot.label] == nil else { throw TrialError("Duplicate dose time.") }
+      ids[slot.label] = doc.documentID
+    }
+    guard Auth.auth().currentUser?.uid == uid else { return }
+    try sync.bind(patient:uid,admin:admin,plan:TrialPlan(ids:ids,snooze:snooze,retry:retry))
+    actions.refresh()
+    await reconcile()
+  }
+
+  private func changed(_ failed: Bool) {
+    if failed { watching = nil; return }
+    Task { await start() }
+  }
+  private func unlink() throws {
+    try sync.box().change { $0.owner = nil; $0.plan = nil; $0.follow = nil; $0.prompt = nil; $0.completed = nil }
+    actions.refresh()
+    for a in try manager.alarms { try manager.cancel(id:a.id) }
+  }
+
+  func reconcile() async {
+    if installing { rerun = true; return }
+    installing = true
+    defer { installing = false }
+    repeat {
+      rerun = false
+      do { try await install() }
+      catch {
+        problem = error.localizedDescription
+        actions.note("daily_setup_failed",problem)
+      }
+    } while rerun
+  }
+
+  private func install() async throws {
+    let state = try sync.box().read()
+    guard let plan = state.plan, manager.authorizationState == .authorized else { return }
+    let now = Date()
+    var keep = Set<UUID>()
+    let slots = try plan.ids.keys.sorted().map(DailySlot.init)
+    for slot in slots {
+      let omit = state.completed.flatMap { $0.slot == slot.label && $0.due > now ? $0.due : nil }
+      let schedule = slot.schedule(skipping:omit)
+      let primary = slot.primaryID(skipping:omit)
+      keep.insert(primary)
+      if try manager.alarms.contains(where: { slot.matches($0, skipping:omit) }) { continue }
+      _ = try await manager.schedule(id:primary,configuration:actions.config(slot:slot.label,follow:nil,schedule:schedule))
+      guard try manager.alarms.contains(where: { slot.matches($0, skipping:omit) }) else {
+        throw TrialError("Daily alarm not verified.")
+      }
+      for old in try manager.alarms where slot.owns(old) && old.id != primary {
+        try manager.cancel(id:old.id)
+      }
+      actions.note("daily_primary_registered","id=\(primary); skipped=\(String(describing:omit))",slot:slot.label)
+    }
+    let current = plan.latest(at:now)
+    if let f = state.follow, f.dose == current, f.dose != state.completed {
+      keep.insert(f.id)
+      if f.deadline > now, !actions.changing.contains(f.id),
+        try !manager.alarms.contains(where: { $0.id == f.id }) {
+        _ = try await manager.schedule(id:f.id,configuration:actions.config(slot:f.dose.slot,follow:f.id,schedule:.fixed(f.deadline)))
+        actions.note("daily_follow_recovered","id=\(f.id)",slot:f.dose.slot,dose:f.dose)
+      }
+    }
+    if let current, current != state.completed, state.follow?.dose != current, current != state.prompt,
+       try manager.alarms.contains(where: { $0.id == current.backupID && current.backupTime <= now }) {
+      keep.insert(current.backupID)
+    }
+    for dose in state.backups(at:now) {
+      keep.insert(dose.backupID)
+      if try manager.alarms.contains(where: { $0.id == dose.backupID && $0.schedule == .fixed(dose.backupTime) }) { continue }
+      guard dose.backupTime > Date() else { rerun = true; return }
+      let config = actions.config(slot:dose.slot,follow:dose.backupID,schedule:.fixed(dose.backupTime))
+      _ = try await manager.schedule(id:dose.backupID,configuration:config)
+      guard try manager.alarms.contains(where: { $0.id == dose.backupID && $0.schedule == .fixed(dose.backupTime) }) else {
+        throw TrialError("Backup not verified.")
+      }
+      actions.note("daily_backup_registered","id=\(dose.backupID); deadline=\(dose.backupTime.ISO8601Format())",slot:dose.slot,dose:dose)
+    }
+    let fresh = try sync.box().read()
+    guard fresh.plan != nil else {
+      for a in try manager.alarms { try manager.cancel(id:a.id) }
+      return
+    }
+    guard fresh.plan == plan, fresh.follow == state.follow, fresh.completed == state.completed else {
+      rerun = true; return
+    }
+    if let f = fresh.follow, actions.changing.contains(f.id) { return }
+    for a in try manager.alarms {
+      if !keep.contains(a.id) {
+        try manager.cancel(id:a.id)
+        actions.note("daily_alarm_retired","id=\(a.id)")
+      } else if a.state == .alerting, let slot = slots.first(where: { $0.owns(a) }),
+        current?.slot != slot.label || current == state.completed || state.follow?.dose == current {
+        try manager.stop(id:a.id)
+        actions.note("daily_primary_retired","id=\(a.id)",slot:slot.label)
+      }
+    }
+    problem = ""
   }
 }
 
 @main
 struct DailyTrialApp: App {
   @Environment(\.scenePhase) private var phase
-  @StateObject var trial = Trial()
+  @ObservedObject var trial = Trial.shared
   @ObservedObject var actions = TrialActions.shared
-  @State var confirmEnd = false
+
+  private func button(_ title: String, _ action: TrialActions.Action, _ dose: TrialDose) -> some View {
+    Button {
+      Task {
+        do { try await actions.act(action,slot:dose.slot,token:nil,displayed:dose) }
+        catch { actions.note("daily_response_failed",error.localizedDescription,slot:dose.slot,dose:dose) }
+      }
+    } label: {
+      Text(title).font(.title.bold()).frame(maxWidth:.infinity,minHeight:86)
+    }
+    .buttonStyle(.borderedProminent).tint(.teal).foregroundStyle(.black)
+    .accessibilityLabel(title)
+  }
+
+  @ViewBuilder private func patient(at now: Date) -> some View {
+    let state = actions.snapshot
+    if trial.signInNeeded {
+      Button("Sign in with Google") { Task { await trial.start(interactive:true) } }
+    } else if let dose = state.active(at:now) {
+      VStack(spacing:24) {
+        button("Yes, I did",.appDid,dose)
+        button("Yes, I will",.appWill,dose)
+      }.id(dose.eventID).onAppear {
+        actions.note("daily_prompt_presented","Response screen appeared",slot:dose.slot,dose:dose)
+      }
+    } else if trial.managerDenied {
+      Text("Allow alarms in Settings.")
+    } else if let plan = state.plan, let next = plan.next(after:now, excluding:state.completed) {
+      let follow = state.follow
+      let snoozed = follow?.dose == plan.latest(at:now) && (follow?.deadline ?? .distantPast) > now
+      let time = snoozed ? (follow?.deadline ?? next.due) : next.due
+      VStack(spacing:22) {
+        Text(snoozed ? "Next reminder" : "Next dose").font(.title2)
+        if !Calendar.current.isDateInToday(time) { Text(time,format:.dateTime.weekday(.wide)) }
+        Text(time,style:.time).font(.system(size:62,weight:.semibold,design:.rounded))
+          .minimumScaleFactor(0.5).lineLimit(1)
+        if let early = state.early(at:now), !snoozed { button("Yes, I did",.appDid,early) }
+      }
+    } else if !trial.problem.isEmpty {
+      Text(trial.problem)
+    } else if state.plan != nil {
+      Text("No upcoming dose")
+    }
+  }
+
   var body: some Scene {
     WindowGroup {
-      Form {
-        if let dose = actions.prompt {
-          Section("Medication scheduled for \(dose.slot)") {
-            Button("Yes, I did") { Task { try await actions.act(.appDid, slot:dose.slot, token:nil, displayed:dose) } }
-            Button("Yes, I will") { Task { try await actions.act(.appWill, slot:dose.slot, token:nil, displayed:dose) } }
-          }.onAppear { actions.note("daily_prompt_presented", "Response screen appeared", slot:dose.slot,dose:dose) }
-        } else {
-        Section("Daily alarm trial") {
-          Text("Load your linked schedule once. iPhone repeats each time daily without opening MediNag. Load again after schedule changes.")
-          Button("Load and arm daily alarms") { Task { await trial.arm() } }.disabled(trial.busy)
-          if trial.busy { ProgressView() }
-          Text(trial.message)
-        }
-        Section("Daily times registered on this iPhone") {
-          if trial.times.isEmpty { Text("None verified") }
-          ForEach(trial.times, id: \.self) { Text($0) }
-        }
-        Section("Trial evidence") {
-          Text("Stop opens the response screen. Only Yes, I did confirms medication taken. Either Yes, I will button snoozes.")
-          if let url = trial.logURL, FileManager.default.fileExists(atPath: url.path) { ShareLink("Share trial log", item: url) }
-          Button("End trial", role: .destructive) { confirmEnd = true }.disabled(trial.busy)
-        }
-        }
-        if !actions.error.isEmpty { Text(actions.error) }
-      }.task { actions.refresh(); StopSync.shared.kick(); await trial.observe() }
-      .onChange(of: phase) { _, new in
-        if new == .active { actions.refresh(); StopSync.shared.kick() }
-        actions.note("daily_app_phase", String(describing:new))
+      TimelineView(.periodic(from:.now,by:1)) { context in
+        patient(at:context.date).padding(28)
+      }
+      .task { await trial.observe() }
+      .task(id:phase) {
+        if phase == .active { await trial.start() }
+      }
+      .onChange(of:phase) { _, new in actions.note("daily_app_phase",String(describing:new)) }
+      .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)) { _ in
+        Task { await trial.start() }
       }
       .onOpenURL { _ = GIDSignIn.sharedInstance.handle($0) }
-      .confirmationDialog("Remove MediNag alarms from this iPhone?", isPresented: $confirmEnd) {
-        Button("Remove alarms", role: .destructive) { trial.end() }
-      }
     }
   }
 }

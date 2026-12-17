@@ -34,6 +34,37 @@ import Foundation
     precondition(plan.follow(for:anchor,at:at("08:12"),snoozed:false)?.deadline == at("08:15"))
     precondition(plan.follow(for:anchor,at:at("08:20"),snoozed:true) == nil)
     precondition(plan.follow(for:anchor,at:at("08:22"),snoozed:true) == nil)
+    var state = StopOutbox.State()
+    state.plan = plan
+    state.armedSince = at("07:30")
+    precondition(state.active(at:at("07:59")) == nil)
+    precondition(state.early(at:at("07:44")) == nil)
+    precondition(state.early(at:at("07:45")) == anchor)
+    precondition(state.active(at:at("08:00")) == anchor)
+    precondition(state.active(at:at("08:04")) == anchor)
+    let backups = state.backups(at:at("07:30"))
+    precondition(backups.count == 2 && backups.first == anchor && anchor.backupTime == at("08:04"))
+    precondition(state.backups(at:at("08:03")).first?.backupID == anchor.backupID)
+    state.follow = plan.follow(for:anchor,at:at("08:01"),snoozed:false)
+    state.prompt = anchor
+    precondition(state.active(at:at("08:02")) == anchor)
+    precondition(!state.backups(at:at("08:02")).contains(anchor))
+    state.follow = plan.follow(for:anchor,at:at("08:01"),snoozed:true)
+    state.prompt = nil
+    precondition(state.active(at:at("08:09")) == nil)
+    precondition(state.active(at:at("08:10")) == anchor)
+    state.follow = nil
+    state.completed = anchor
+    precondition(state.active(at:at("08:04")) == nil)
+    precondition(state.early(at:at("07:58")) == nil)
+    precondition(plan.next(after:at("07:55"),excluding:anchor)?.slot == "08:21")
+    precondition(state.backups(at:at("07:58")).last?.eventID == "a_20261212")
+    precondition(state.backups(at:at("07:58")).last?.backupID != anchor.backupID)
+    state.plan = TrialPlan(ids:["08:00":"a","08:04":"b"],snooze:10,retry:3)
+    state.completed = nil
+    precondition(state.backups(at:at("07:50")).map(\.slot) == ["08:04"])
+    precondition(state.active(at:at("08:04"))?.slot == "08:04")
+    print("Early, active, snoozed, completed, backup replacement and overlapping slots passed.")
     print("Original dose anchor, exact boundaries, Stop retry, and supersession passed.")
   }
 }

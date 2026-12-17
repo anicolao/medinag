@@ -24,7 +24,15 @@ final class StopSync {
   func bind(patient: String, admin: String, plan: TrialPlan) throws {
     let owner = StopOutbox.Owner(patient: patient, administrator: admin)
     try box().change {
-      if $0.owner != owner { $0.prompt = nil; $0.completed = nil; $0.follow = nil }
+      if $0.owner != owner || $0.plan == nil {
+        $0.prompt = nil; $0.completed = nil; $0.follow = nil; $0.armedSince = Date()
+      } else if $0.plan?.ids != plan.ids {
+        let now = Date()
+        if plan.latest(at:now) != $0.plan?.latest(at:now) {
+          $0.prompt = nil; $0.follow = nil; $0.armedSince = now
+        }
+      }
+      $0.armedSince = $0.armedSince ?? .distantPast
       $0.owner = owner; $0.plan = plan
     }
     kick()
